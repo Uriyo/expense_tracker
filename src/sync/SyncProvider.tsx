@@ -1,0 +1,276 @@
+import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useStore } from '../state/store';
+import { pendingCount, runSync } from './engine';
+import { RemoteError, createSupabaseRemote } from './supabaseRemote';
+
+const url = import.meta.env.VITE_SUPABASE_URL?.trim();
+const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY)?.trim();
+/** Null when the build was made without a Supabase project; the app then stays local-only. */
+const config = url && key ? { url, key } : null;
+
+/** Wait this long after the last change before uploading, so a burst goes up together. */
+const AFTER_CHANGE_MS = 1_500;
+const AFTER_FAILURE_MS = 30_000;
+/** How often an open app checks for changes made on other devices. */
+const POLL_MS = 60_000;
+
+export type SyncStatus =
+  | 'off' // this build has no database configured
+  | 'starting' // restoring the saved sign-in
+  | 'signed-out'
+  | 'blocked' // signed in to a different account than the one this device's book belongs to
+  | 'syncing'
+  | 'synced'
+  | 'pending' // changes waiting, nothing wrong
+  | 'offline'
+  | 'error';
+
+export type AuthOutcome = { ok: true; confirmEmail?: boolean } | { ok: false; message: string };
+
+export interface Sync {
+  status: SyncStatus;
+  email: string | null;
+  /** Local changes the database has not received yet. */
+  pending: number;
+  lastSyncedAt: number | null;
+  /** Why the last sync failed, in words for the person using the app. */
+  problem: string | null;
+  signIn(email: string, password: string): Promise<AuthOutcome>;
+  signUp(email: string, password: string): Promise<AuthOutcome>;
+  signOut(): Promise<void>;
+  syncNow(): void;
+  /**
+   * Erases the book. Signed in, that means the account's copy too, on every
+   * device; otherwise only this device's copy. Returns a message if it failed.
+   */
+  eraseEverything(): Promise<string | null>;
+}
+
+const SyncContext = createContext<Sync | null>(null);
+
+const AUTH_MESSAGES: Record<string, string> = {
+  invalid_credentials: 'That email and password do not match an account.',
+  email_not_confirmed: 'Confirm your email first: open the link you were sent, then sign in.',
+  user_already_exists: 'An account with that email already exists. Sign in instead.',
+  email_exists: 'An account with that email already exists. Sign in instead.',
+  weak_password: 'Choose a longer password: at least 6 characters.',
+  email_address_invalid: 'That email address does not look right.',
+  validation_failed: 'Enter an email address and a password.',
+  over_email_send_rate_limit: 'Too many emails were sent just now. Wait a minute and try again.',
+  over_request_rate_limit: 'Too many attempts. Wait a minute and try again.',
+  signup_disabled: 'New accounts are switched off for this project. Turn sign-ups on in the Supabase dashboard.',
+};
+
+function looksOffline(message: string): boolean {
+  return !navigator.onLine || /failed to fetch|networkerror|load failed|network request failed/i.test(message);
+}
+
+function authMessage(error: { message: string; code?: string | undefined; status?: number | undefined }): string {
+  if (error.code && AUTH_MESSAGES[error.code]) return AUTH_MESSAGES[error.code];
+  if (!error.status || looksOffline(error.message)) return 'Could not reach the server. Check the connection and try again.';
+  return error.message;
+}
+
+interface Problem {
+  message: string;
+  offline: boolean;
+}
+
+function syncProblem(error: unknown): Problem {
+  const message = error instanceof Error ? error.message : String(error);
+  const code = error instanceof RemoteError ? error.code : undefined;
+  if (looksOffline(message)) {
+    return { offline: true, message: 'No connection. Changes are kept on this device and sync when it is back.' };
+  }
+  if (code === '42P01' || code === 'PGRST205') {
+    return { offline: false, message: 'The database has no Daybook tables yet. Run the migration in supabase/migrations (the README has the steps).' };
+  }
+  if (code === 'PGRST301' || code === 'PGRST303' || /jwt/i.test(message)) {
+    return { offline: false, message: 'Your sign-in has expired. Sign out and sign in again.' };
+  }
+  if (code === '42501') {
+    return { offline: false, message: 'The database refused the request. Check that the migration ran completely.' };
+  }
+  return { offline: false, message: `Sync failed: ${message}` };
+}
+
+export function SyncProvider({ children }: { children: ReactNode }) {
+  const { data, dispatch } = useStore();
+  const [client, setClient] = useState<SupabaseClient | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [restored, setRestored] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+
+  // The Supabase client is loaded on demand: a build with no project never pays for it.
+  useEffect(() => {
+    if (!config) return;
+    let cancelled = false;
+    let unsubscribe = () => {};
+    void import('@supabase/supabase-js').then(({ createClient }) => {
+      if (cancelled) return;
+      const created = createClient(config.url, config.key);
+      setClient(created);
+      // Fires once straight away with the saved session (or none), then on every change.
+      const { data: listener } = created.auth.onAuthStateChange((_event, next) => {
+        setSession(next);
+        setRestored(true);
+      });
+      unsubscribe = () => listener.subscription.unsubscribe();
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+
+  const userId = session?.user.id ?? null;
+  const linkedTo = data.sync.userId;
+  const blocked = userId !== null && linkedTo !== null && linkedTo !== userId;
+  const ready = client !== null && userId !== null && linkedTo === userId;
+  const pending = pendingCount(data.sync);
+
+  // First sign-in on this device: the book that is already here joins the account.
+  useEffect(() => {
+    if (userId !== null && linkedTo === null) dispatch({ type: 'syncLinked', userId });
+  }, [userId, linkedTo, dispatch]);
+
+  const latest = useRef(data);
+  latest.current = data;
+  const running = useRef(false);
+
+  const run = useCallback(async () => {
+    if (!client || !userId || running.current) return;
+    if (latest.current.sync.userId !== userId) return;
+    running.current = true;
+    setSyncing(true);
+    try {
+      const result = await runSync(latest.current, createSupabaseRemote(client, userId));
+      dispatch({ type: 'syncApplied', result, at: Date.now() });
+      setProblem(null);
+    } catch (error) {
+      setProblem(syncProblem(error));
+    } finally {
+      running.current = false;
+      setSyncing(false);
+    }
+  }, [client, userId, dispatch]);
+
+  // As soon as the device is signed in and linked: fetch what other devices did.
+  useEffect(() => {
+    if (ready) void run();
+  }, [ready, run]);
+
+  // After local changes. `syncing` is a dependency so changes made during an
+  // upload get their own round once it finishes; a failure waits longer.
+  const failed = problem !== null;
+  const stamp = data.sync.stamp;
+  useEffect(() => {
+    if (!ready || syncing || pending === 0) return;
+    const timer = window.setTimeout(() => void run(), failed ? AFTER_FAILURE_MS : AFTER_CHANGE_MS);
+    return () => window.clearTimeout(timer);
+  }, [ready, syncing, pending, stamp, failed, run]);
+
+  // While the app is open: when it comes back to the front, when the
+  // connection returns, and on a slow timer.
+  useEffect(() => {
+    if (!ready) return;
+    const whenVisible = () => {
+      if (document.visibilityState === 'visible') void run();
+    };
+    const timer = window.setInterval(whenVisible, POLL_MS);
+    document.addEventListener('visibilitychange', whenVisible);
+    window.addEventListener('online', whenVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', whenVisible);
+      window.removeEventListener('online', whenVisible);
+    };
+  }, [ready, run]);
+
+  const signIn = useCallback(
+    async (email: string, password: string): Promise<AuthOutcome> => {
+      if (!client) return { ok: false, message: 'Sync is still starting. Try again in a moment.' };
+      const { error } = await client.auth.signInWithPassword({ email, password });
+      return error ? { ok: false, message: authMessage(error) } : { ok: true };
+    },
+    [client],
+  );
+
+  const signUp = useCallback(
+    async (email: string, password: string): Promise<AuthOutcome> => {
+      if (!client) return { ok: false, message: 'Sync is still starting. Try again in a moment.' };
+      const { data: created, error } = await client.auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: window.location.origin + window.location.pathname },
+      });
+      if (error) return { ok: false, message: authMessage(error) };
+      // No session yet means the project wants the email confirmed first.
+      return { ok: true, confirmEmail: created.session === null };
+    },
+    [client],
+  );
+
+  const signOut = useCallback(async () => {
+    await client?.auth.signOut();
+    setProblem(null);
+  }, [client]);
+
+  const eraseEverything = useCallback(async (): Promise<string | null> => {
+    if (client && userId && latest.current.sync.userId === userId) {
+      try {
+        await createSupabaseRemote(client, userId).eraseAll();
+      } catch (error) {
+        return `Nothing was erased. ${syncProblem(error).message}`;
+      }
+      dispatch({ type: 'clear' });
+      return null;
+    }
+    dispatch({ type: 'clear', unlink: true });
+    return null;
+  }, [client, userId, dispatch]);
+
+  const status: SyncStatus = !config
+    ? 'off'
+    : !restored
+      ? 'starting'
+      : userId === null
+        ? 'signed-out'
+        : blocked
+          ? 'blocked'
+          : syncing
+            ? 'syncing'
+            : problem
+              ? problem.offline
+                ? 'offline'
+                : 'error'
+              : pending > 0
+                ? 'pending'
+                : 'synced';
+
+  const value = useMemo<Sync>(
+    () => ({
+      status,
+      email: session?.user.email ?? null,
+      pending,
+      lastSyncedAt: data.sync.lastSyncedAt,
+      problem: problem?.message ?? null,
+      signIn,
+      signUp,
+      signOut,
+      syncNow: () => void run(),
+      eraseEverything,
+    }),
+    [status, session, pending, data.sync.lastSyncedAt, problem, signIn, signUp, signOut, run, eraseEverything],
+  );
+
+  return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
+}
+
+export function useSync(): Sync {
+  const sync = useContext(SyncContext);
+  if (!sync) throw new Error('useSync must be used inside SyncProvider');
+  return sync;
+}

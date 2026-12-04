@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- A page of the daybook: two entries, the margin rule, and a total ruled off twice. -->
+  <rect width="512" height="512" rx="112" fill="#e8efe0"/>
+  <rect x="330" y="96" width="8" height="320" fill="#d8566f"/>
+  <rect x="112" y="150" width="176" height="30" rx="15" fill="#2743c4"/>
+  <rect x="112" y="226" width="124" height="30" rx="15" fill="#14211a"/>
+  <rect x="364" y="150" width="56" height="30" rx="15" fill="#14211a"/>
+  <rect x="364" y="226" width="56" height="30" rx="15" fill="#14211a"/>
+  <rect x="356" y="300" width="72" height="8" fill="#14211a"/>
+  <rect x="356" y="344" width="72" height="8" fill="#14211a"/>
+  <rect x="356" y="362" width="72" height="8" fill="#14211a"/>
+</svg>
