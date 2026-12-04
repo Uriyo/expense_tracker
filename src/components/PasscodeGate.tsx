@@ -18,13 +18,14 @@ function wasSkipped(): boolean {
  * this never shows again. "Not now" keeps the book on this device only; the
  * passcode can still be entered later under Settings → Sync.
  */
-export function PasscodeGate() {
+export function PasscodeGate({ asked, onDismiss }: { asked: boolean; onDismiss(): void }) {
   const sync = useSync();
   const [skipped, setSkipped] = useState(wasSkipped);
 
   // Wait to know whether to ask to choose or to enter, so it does not change
   // under the person's eyes; offline, it waits until the connection is back.
-  if (skipped || sync.status !== 'signed-out' || sync.passcodeSet === null) return null;
+  // After "Not now" it shows again only when asked for (the "Not syncing" button).
+  if ((skipped && !asked) || sync.status !== 'signed-out' || sync.passcodeSet === null) return null;
   const choose = sync.passcodeSet === false;
 
   const skip = () => {
@@ -34,6 +35,7 @@ export function PasscodeGate() {
       // Private mode: it will simply ask again next time.
     }
     setSkipped(true);
+    onDismiss();
   };
 
   return (

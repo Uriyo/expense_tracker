@@ -75,6 +75,23 @@ export function createSupabaseRemote(client: SupabaseClient, userId: string): Re
       return readAll<ExpenseRow>('expenses', EXPENSE_COLUMNS, since);
     },
 
+    async listExpenseIds() {
+      const ids: string[] = [];
+      for (let from = 0; ; from += READ_PAGE) {
+        const { data, error } = await client
+          .from('expenses')
+          .select('id')
+          .eq('user_id', userId)
+          .is('deleted_at', null)
+          .order('id', { ascending: true })
+          .range(from, from + READ_PAGE - 1);
+        check(error);
+        const page = (data ?? []) as { id: string }[];
+        for (const row of page) ids.push(row.id);
+        if (page.length < READ_PAGE) return ids;
+      }
+    },
+
     async upsertMessages(rows) {
       for (const chunk of chunks(rows, WRITE_CHUNK)) {
         const { error } = await client

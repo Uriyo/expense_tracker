@@ -14,6 +14,12 @@ export interface Remote {
   deleteExpenses(ids: string[]): Promise<void>;
   /** Every expense row changed after `since` (all of them when null), deleted ones included. */
   pullExpenses(since: string | null): Promise<ExpenseRow[]>;
+  /**
+   * The ids of every expense that is not deleted. A row removed outright (in
+   * the dashboard or with SQL) leaves nothing behind to download, so this is
+   * how a device finds out it is gone.
+   */
+  listExpenseIds(): Promise<string[]>;
 
   upsertMessages(rows: MessageUpload[]): Promise<void>;
   /** With a cursor: every row changed after it. Without: the newest `limit` messages. */

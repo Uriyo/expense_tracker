@@ -66,7 +66,16 @@ export function pendingCount(sync: AppData['sync']): number {
  * Conflicts resolve as last upload wins: a change made here and not yet
  * uploaded is sent first and overwrites what the database had.
  */
-export async function runSync(data: AppData, remote: Remote): Promise<SyncResult> {
+export interface SyncOptions {
+  /**
+   * Also compare this device's expenses with the ids the database still has,
+   * and drop the ones removed there outright. Costs one more (id-only) read,
+   * so it is done on the regular check-ins rather than after every change.
+   */
+  checkRemoved?: boolean;
+}
+
+export async function runSync(data: AppData, remote: Remote, options: SyncOptions = {}): Promise<SyncResult> {
   const { sync } = data;
 
   // ---- Upload ----
@@ -112,6 +121,14 @@ export async function runSync(data: AppData, remote: Remote): Promise<SyncResult
     }
     const expense = rowToExpense(row);
     if (expense) expenses.push(expense);
+  }
+
+  if (options.checkRemoved) {
+    // Runs after the upload, so everything this device had waiting is there by now.
+    const live = new Set(await remote.listExpenseIds());
+    for (const expense of data.expenses) {
+      if (!live.has(expense.id) && !(expense.id in dirtyExpenses)) removedExpenseIds.push(expense.id);
+    }
   }
 
   const messages: ChatMessage[] = [];

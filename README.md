@@ -98,7 +98,10 @@ How syncing behaves:
 - If the same expense is changed on two devices, the one that uploads last wins.
 - Deleting an expense marks it deleted in the database rather than removing the row, so other devices
   hear about it. "Erase everything" on an unlocked device does this everywhere. The database refuses
-  real row deletions from the app's API for the same reason; to remove rows for good, use the dashboard.
+  real row deletions from the app's API for the same reason. Rows you delete yourself in the dashboard (or
+  with SQL) disappear from every device too: each one compares its entries with the database when it opens,
+  when it comes back to the front, once a minute while open, and on Sync now.
+- To delete an entry in the app, tap the bin beside it, then the red Delete; or tap the entry and use Delete.
 - The Anthropic API key, the theme and the voice language stay on each device.
 
 ## Put it on your phone

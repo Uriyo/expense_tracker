@@ -49,6 +49,10 @@ class FakeServer {
         this.calls.push(`pulledExpenses:${rows.length}`);
         return rows;
       },
+      listExpenseIds: async () => {
+        guard('listExpenseIds');
+        return [...this.expenses.values()].filter((row) => row.deleted_at === null).map((row) => row.id);
+      },
       upsertMessages: async (rows) => {
         guard(`upsertMessages:${rows.length}`);
         for (const row of rows) this.messages.set(row.id, { ...row, updated_at: this.now() });
@@ -104,8 +108,8 @@ class Device {
     return expense;
   }
 
-  async sync(): Promise<void> {
-    const result = await runSync(this.state, this.server.remote());
+  async sync(checkRemoved = false): Promise<void> {
+    const result = await runSync(this.state, this.server.remote(), { checkRemoved });
     this.do({ type: 'syncApplied', result, at: 42 });
   }
 
@@ -415,5 +419,57 @@ describe('stored data from before sync existed', () => {
     const data = sanitize(old)!;
     expect(data.expenses).toHaveLength(1);
     expect(data.sync).toMatchObject({ userId: null, dirtyProfile: 0 });
+  });
+});
+
+describe('a row removed outright in the database', () => {
+  it('disappears from every device on the next check-in', async () => {
+    const server = new FakeServer();
+    const phone = new Device(server).signIn();
+    phone.log('Coffee', 150);
+    phone.log('Auto', 80);
+    await phone.sync();
+    const laptop = new Device(server).signIn();
+    await laptop.sync();
+    expect(laptop.notes()).toEqual(['Auto', 'Coffee']);
+
+    // Deleted in the dashboard: the row is simply gone, with nothing to download.
+    const coffee = phone.state.expenses.find((e) => e.note === 'Coffee')!;
+    server.expenses.delete(coffee.id);
+    server.wait(60_000);
+
+    await laptop.sync();
+    expect(laptop.notes()).toEqual(['Auto', 'Coffee']); // an ordinary round cannot tell
+    await laptop.sync(true);
+    await phone.sync(true);
+    expect(laptop.notes()).toEqual(['Auto']);
+    expect(phone.notes()).toEqual(['Auto']);
+  });
+
+  it('keeps an expense this device has not uploaded yet', async () => {
+    const server = new FakeServer();
+    const phone = new Device(server).signIn();
+    phone.log('Coffee', 150);
+    await phone.sync();
+    server.online = false;
+    phone.log('Lunch', 250);
+    server.online = true;
+    // Uploaded in the same round before the check, so it counts as live.
+    await phone.sync(true);
+    expect(phone.notes()).toEqual(['Coffee', 'Lunch']);
+    expect(phone.pending).toBe(0);
+  });
+
+  it('keeps an expense changed here while the database removed it', async () => {
+    const server = new FakeServer();
+    const phone = new Device(server).signIn();
+    const coffee = phone.log('Coffee', 150);
+    await phone.sync();
+    server.expenses.delete(coffee.id);
+    phone.do({ type: 'updateExpense', expense: { ...phone.state.expenses[0], amount: 170 } });
+    await phone.sync(true);
+    // Last change wins: the edit went up again, so it is back in the database too.
+    expect(phone.notes()).toEqual(['Coffee']);
+    expect(server.expenses.get(coffee.id)?.amount).toBe(170);
   });
 });

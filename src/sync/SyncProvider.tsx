@@ -150,13 +150,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   latest.current = data;
   const running = useRef(false);
 
-  const run = useCallback(async () => {
+  /** `checkRemoved`: also notice expenses deleted outright in the database (see runSync). */
+  const run = useCallback(async (checkRemoved = false) => {
     if (!client || !userId || running.current) return;
     if (latest.current.sync.userId !== userId) return;
     running.current = true;
     setSyncing(true);
     try {
-      const result = await runSync(latest.current, createSupabaseRemote(client, userId));
+      const result = await runSync(latest.current, createSupabaseRemote(client, userId), { checkRemoved });
       dispatch({ type: 'syncApplied', result, at: Date.now() });
       setProblem(null);
     } catch (error) {
@@ -169,7 +170,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
   // As soon as the device is signed in and linked: fetch what other devices did.
   useEffect(() => {
-    if (ready) void run();
+    if (ready) void run(true);
   }, [ready, run]);
 
   // After local changes. `syncing` is a dependency so changes made during an
@@ -187,7 +188,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     const whenVisible = () => {
-      if (document.visibilityState === 'visible') void run();
+      if (document.visibilityState === 'visible') void run(true);
     };
     const timer = window.setInterval(whenVisible, POLL_MS);
     document.addEventListener('visibilitychange', whenVisible);
@@ -301,7 +302,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       choosePasscode,
       changePasscode,
       forgetDevice,
-      syncNow: () => void run(),
+      syncNow: () => void run(true),
       eraseEverything,
     }),
     [status, passcodeSet, pending, data.sync.lastSyncedAt, problem, unlock, choosePasscode, changePasscode, forgetDevice, run, eraseEverything],

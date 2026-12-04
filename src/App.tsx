@@ -5,6 +5,7 @@ import {
   CloudCheck,
   CloudOff,
   CloudUpload,
+  Lock,
   MessageSquareText,
   RefreshCw,
   Settings as SettingsIcon,
@@ -75,12 +76,21 @@ function useKeyboardOpen(): boolean {
 }
 
 /**
- * Where the book stands with the database, shown only once this device is
- * signed in. Tapping it opens Settings, where the details are.
+ * Where the book stands with the database. A device that has not been unlocked
+ * with the passcode says so, since its entries are not being saved anywhere
+ * else; tapping that asks for the passcode. Otherwise tapping it opens Settings.
  */
-function SyncBadge({ onOpen }: { onOpen(): void }) {
+function SyncBadge({ onOpen, onUnlock }: { onOpen(): void; onUnlock(): void }) {
   const sync = useSync();
-  if (sync.status === 'off' || sync.status === 'starting' || sync.status === 'signed-out') return null;
+  if (sync.status === 'off' || sync.status === 'starting') return null;
+  if (sync.status === 'signed-out') {
+    return (
+      <button type="button" className="sync-locked" onClick={onUnlock}>
+        <Lock size={16} aria-hidden="true" />
+        Not syncing
+      </button>
+    );
+  }
   const waiting = sync.pending === 1 ? '1 change waiting' : `${sync.pending} changes waiting`;
   const [Icon, label] =
     sync.status === 'syncing'
@@ -105,6 +115,7 @@ function Shell() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [report, setReport] = useState<Period | null>(null);
+  const [askPasscode, setAskPasscode] = useState(false);
   const keyboardOpen = useKeyboardOpen();
 
   useTheme(data.settings.theme);
@@ -133,7 +144,7 @@ function Shell() {
         <header className="topbar">
           <h1 className="wordmark">Daybook</h1>
           <div className="topbar-actions">
-            <SyncBadge onOpen={ui.openSettings} />
+            <SyncBadge onOpen={ui.openSettings} onUnlock={() => setAskPasscode(true)} />
             <button type="button" className="icon-btn" aria-label="Settings" onClick={ui.openSettings}>
               <SettingsIcon size={22} aria-hidden="true" />
             </button>
@@ -164,7 +175,7 @@ function Shell() {
         </nav>
       </div>
 
-      <PasscodeGate />
+      <PasscodeGate asked={askPasscode} onDismiss={() => setAskPasscode(false)} />
       {editing && <EditSheet key={editing.id} expense={editing} onClose={closeEdit} />}
       {settingsOpen && <SettingsSheet onClose={closeSettings} />}
     </UIContext.Provider>

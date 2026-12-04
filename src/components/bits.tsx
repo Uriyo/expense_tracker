@@ -1,8 +1,10 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { Trash2 } from 'lucide-react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { categoryName } from '../lib/categories';
 import { formatRelativeDay } from '../lib/dates';
 import { formatMoney } from '../lib/money';
 import type { CategoryId, Expense, PaymentMethod } from '../lib/types';
+import { useStore } from '../state/store';
 
 export const METHOD_LABELS: Record<PaymentMethod, string> = {
   cash: 'Cash',
@@ -25,23 +27,50 @@ interface ExpenseRowProps {
   onOpen(id: string): void;
 }
 
-/** One line of the book: what it was, where it was filed, and the amount. */
+/** How long the red "Delete" waits for its second tap before turning back into a bin. */
+const CONFIRM_MS = 4_000;
+
+/**
+ * One line of the book: what it was, where it was filed, and the amount.
+ * Tapping it opens the expense to change; the bin beside the margin deletes it,
+ * after a second tap on "Delete" so a stray touch costs nothing.
+ */
 export function ExpenseRow({ expense, currency, today, contextDate, onOpen }: ExpenseRowProps) {
+  const { dispatch } = useStore();
+  const [confirming, setConfirming] = useState(false);
+  useEffect(() => {
+    if (!confirming) return;
+    const timer = window.setTimeout(() => setConfirming(false), CONFIRM_MS);
+    return () => window.clearTimeout(timer);
+  }, [confirming]);
+
   const meta = [categoryName(expense.category)];
   if (expense.date !== contextDate) meta.push(formatRelativeDay(expense.date, today));
   if (expense.method) meta.push(METHOD_LABELS[expense.method]);
   return (
-    <button type="button" className="row entry" onClick={() => onOpen(expense.id)}>
-      <span className="what">
-        <CategoryDot id={expense.category} />
-        <span className="entry-text">
-          <span className="entry-note">{expense.note}</span>
-          <span className="entry-meta">{meta.join(', ')}</span>
+    <div className="entry-line">
+      <button type="button" className="row entry" onClick={() => onOpen(expense.id)}>
+        <span className="what">
+          <CategoryDot id={expense.category} />
+          <span className="entry-text">
+            <span className="entry-note">{expense.note}</span>
+            <span className="entry-meta">{meta.join(', ')}</span>
+          </span>
         </span>
-      </span>
-      <span className="amt">{formatMoney(expense.amount, currency)}</span>
-      <span className="visually-hidden">. Change this expense</span>
-    </button>
+        <span className="amt">{formatMoney(expense.amount, currency)}</span>
+        <span className="visually-hidden">. Change this expense</span>
+      </button>
+      <button
+        type="button"
+        className="entry-delete"
+        data-confirming={confirming ? '' : undefined}
+        aria-label={confirming ? `Confirm: delete ${expense.note}` : `Delete ${expense.note}`}
+        onClick={() => (confirming ? dispatch({ type: 'deleteExpenses', ids: [expense.id] }) : setConfirming(true))}
+        onBlur={() => setConfirming(false)}
+      >
+        {confirming ? 'Delete' : <Trash2 size={17} aria-hidden="true" />}
+      </button>
+    </div>
   );
 }
 

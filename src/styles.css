@@ -200,6 +200,23 @@ button:disabled {
   color: var(--ink-2);
 }
 
+.sync-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--critical-text);
+  border-radius: 18px;
+  color: var(--critical-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sync-locked:active {
+  background: var(--press);
+}
+
 .sync-badge[data-status='error'],
 .sync-badge[data-status='blocked'] {
   color: var(--critical-text);
@@ -374,8 +391,42 @@ button:disabled {
   opacity: 0.85;
 }
 
+.entry-line {
+  position: relative;
+}
+
 .entry {
   padding: 7px 0;
+}
+
+/* Room on the right of the note for the bin, which sits just left of the margin. */
+.entry-line .entry .what {
+  padding-right: 44px;
+}
+
+.entry-delete {
+  position: absolute;
+  top: 50%;
+  right: calc(var(--amt) + 2px);
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  color: var(--ink-3);
+}
+
+.entry-delete:active {
+  background: var(--press);
+}
+
+.entry-delete[data-confirming] {
+  padding: 0 14px;
+  background: var(--critical);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .entry:active {
