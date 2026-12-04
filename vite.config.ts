@@ -8,13 +8,14 @@ import { VitePWA } from 'vite-plugin-pwa';
 // works when the app is opened from a phone on the same Wi-Fi.
 const https = process.env.DAYBOOK_HTTPS === '1';
 
-export default defineConfig(({ command, mode }) => ({
+export default defineConfig(({ mode }) => ({
   base: './',
   define: {
-    // GEMINI_KEY from .env, for `npm run dev` and `npm run phone` only, so screenshots
-    // can be tried without pasting the key into Settings. A production build gets
-    // an empty string: anything put in the bundle is readable by every visitor.
-    __DEV_GEMINI_KEY__: JSON.stringify(command === 'serve' ? (loadEnv(mode, process.cwd(), '').GEMINI_KEY ?? '').trim() : ''),
+    // GEMINI_KEY (from .env here, from the host's environment variables on a
+    // deploy) is built into the app as the key for reading cart screenshots when
+    // the person has not entered their own. It is public once deployed: anyone
+    // can read it from the site's JavaScript and use its quota.
+    __DEFAULT_GEMINI_KEY__: JSON.stringify((process.env.GEMINI_KEY ?? loadEnv(mode, process.cwd(), '').GEMINI_KEY ?? '').trim()),
   },
   plugins: [
     react(),

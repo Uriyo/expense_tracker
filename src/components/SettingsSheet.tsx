@@ -179,7 +179,10 @@ export function SettingsSheet({ onClose }: { onClose(): void }) {
         <h3>Read cart screenshots with Gemini</h3>
         <p>
           Send a screenshot of a Zepto, Swiggy or Instamart cart in the chat and Google’s Gemini reads the items, fees
-          and total for you to check. Gemini’s free tier is enough for this: get a key at{' '}
+          and total for you to check.{' '}
+          {__DEFAULT_GEMINI_KEY__
+            ? 'This works without a key of your own. To use your own free quota instead, get a key at '
+            : 'Gemini’s free tier is enough for this: get a key at '}
           <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
             aistudio.google.com/apikey
           </a>
@@ -192,7 +195,7 @@ export function SettingsSheet({ onClose }: { onClose(): void }) {
             type="password"
             autoComplete="off"
             spellCheck={false}
-            placeholder={__DEV_GEMINI_KEY__ ? 'Using GEMINI_KEY from .env' : 'Paste your key'}
+            placeholder={__DEFAULT_GEMINI_KEY__ ? 'Optional: the built-in key is used' : 'Paste your key'}
             value={settings.geminiKey}
             onChange={(event) => set({ geminiKey: event.target.value.trim() })}
           />

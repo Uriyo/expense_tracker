@@ -27,8 +27,13 @@ shows it all to check before anything is logged:
 
 This needs a free Gemini API key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey), added in
 Settings → Read cart screenshots with Gemini. Without one the chat says so and nothing is logged. No Anthropic
-key is needed for this. While developing, `GEMINI_KEY` in `.env` is used instead, but only by `npm run dev` and
-`npm run phone`: a production build never contains it, so do not add it to the host's environment variables.
+key is needed for this.
+
+`GEMINI_KEY` in `.env` (or in the host's environment variables, for a host that builds the site) is built into
+the app and used for anyone who has not entered a key of their own. **That key is public once deployed:** anyone
+can read it from the site's JavaScript and spend its quota. Use a free-tier key from a Google project with no
+billing set up, so the worst case is running out of free requests, not a bill. If it gets abused, delete it in
+AI Studio and make a new one.
 
 The free models are often busy. Daybook tries `gemini-4-hydrogen`, then `gemini-3.6-flash`, then
 `gemini-3.5-flash-lite`, and goes round once more after a short pause; reading a cart usually takes 10–60
@@ -101,6 +106,7 @@ settings and deploy again; they are read at build time, so saving them is not en
 |---|---|
 | `VITE_SUPABASE_URL` | the same value as in `.env` |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` (or `VITE_SUPABASE_ANON_KEY`) | the same value as in `.env` |
+| `GEMINI_KEY` (optional) | the same value as in `.env`; the built-in key for reading cart screenshots |
 
 On Vercel: Project → Settings → Environment Variables, then Deployments → ⋯ → Redeploy.
 Do not add `DB_PASSWORD` there: only `npm run db:push` on your own computer needs it.

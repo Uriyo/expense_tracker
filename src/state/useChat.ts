@@ -173,7 +173,7 @@ export function useChat() {
         },
       });
 
-      const geminiKey = now.settings.geminiKey || __DEV_GEMINI_KEY__;
+      const geminiKey = now.settings.geminiKey || __DEFAULT_GEMINI_KEY__;
       if (!geminiKey) {
         reply(
           'Reading screenshots needs a free Gemini API key. Get one at aistudio.google.com/apikey, add it in Settings, then send the screenshot again.',

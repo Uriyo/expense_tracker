@@ -13,5 +13,5 @@ interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
 
-/** GEMINI_KEY from .env while running the dev server; always empty in a production build. */
-declare const __DEV_GEMINI_KEY__: string;
+/** GEMINI_KEY at build time: the screenshot key used when the person has not set their own. May be empty. */
+declare const __DEFAULT_GEMINI_KEY__: string;
