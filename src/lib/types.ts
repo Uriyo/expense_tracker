@@ -36,6 +36,8 @@ export interface UserMessage extends MessageBase {
   role: 'user';
   text: string;
   viaVoice?: boolean;
+  /** How many screenshots were sent with this message, when it is a cart upload. */
+  screenshots?: number;
 }
 
 /** Rows of expenses: freshly logged ones, or the answer to "biggest expenses". */
@@ -46,7 +48,7 @@ export interface EntriesMessage extends MessageBase {
   /** Shown above the rows, e.g. "Biggest this month". Logged entries have none. */
   title?: string;
   logged: boolean;
-  via?: 'device' | 'claude';
+  via?: 'device' | 'claude' | 'gemini';
   notice?: string;
 }
 
@@ -81,6 +83,8 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark';
   apiKey: string;
   model: ClaudeModel;
+  /** Google Gemini API key, used only to read cart screenshots. Stays on this device. */
+  geminiKey: string;
 }
 
 /** The settings that follow the user to every device. The rest stay on the device. */

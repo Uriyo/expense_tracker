@@ -1,3 +1,4 @@
+import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import basicSsl from '@vitejs/plugin-basic-ssl';
@@ -7,8 +8,14 @@ import { VitePWA } from 'vite-plugin-pwa';
 // works when the app is opened from a phone on the same Wi-Fi.
 const https = process.env.DAYBOOK_HTTPS === '1';
 
-export default defineConfig({
+export default defineConfig(({ command, mode }) => ({
   base: './',
+  define: {
+    // GEMINI_KEY from .env, for `npm run dev` and `npm run phone` only, so screenshots
+    // can be tried without pasting the key into Settings. A production build gets
+    // an empty string: anything put in the bundle is readable by every visitor.
+    __DEV_GEMINI_KEY__: JSON.stringify(command === 'serve' ? (loadEnv(mode, process.cwd(), '').GEMINI_KEY ?? '').trim() : ''),
+  },
   plugins: [
     react(),
     ...(https ? [basicSsl()] : []),
@@ -40,4 +47,4 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts'],
   },
-});
+}));

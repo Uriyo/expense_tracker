@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HELP_TEXT, INCOME_TEXT, UNKNOWN_TEXT, answerQuery, lastLogged, removedText } from '../lib/answers';
+import { cartToExpenses, type Cart, type CartMode } from '../lib/cart';
 import { periodOf, shiftPeriod } from '../lib/dates';
 import { parseMessage, type ParseContext, type Parsed } from '../lib/parser';
+import { MAX_SCREENSHOTS, ScreenshotError, prepareScreenshot } from '../lib/screenshots';
 import { inRange } from '../lib/stats';
 import type { AppData, ChatMessage, Expense, PeriodType } from '../lib/types';
 import { newId, useStore } from './store';
@@ -14,15 +16,18 @@ interface SendOptions {
   retryOf?: string;
 }
 
+/** What the chat is waiting on, if anything. */
+export type Busy = false | 'message' | 'screenshot';
+
 export function useChat() {
   const { data, dispatch, today } = useStore();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<Busy>(false);
   // The reply to an awaited Claude call must see the data as it is then, not as it was.
   const latest = useRef({ data, today });
   latest.current = { data, today };
 
   const respond = useCallback(
-    (parsed: Parsed, original: string, via: 'device' | 'claude', notice?: string) => {
+    (parsed: Parsed, original: string, via: 'device' | 'claude' | 'gemini', notice?: string) => {
       const { data: now } = latest.current;
       const at = Date.now();
       const text = (body: string, extra: Partial<Extract<ChatMessage, { kind: 'text' }>> = {}): ChatMessage => ({
@@ -124,7 +129,7 @@ export function useChat() {
         return;
       }
 
-      setBusy(true);
+      setBusy('message');
       try {
         const { parseWithClaude, describeClaudeError } = await import('../lib/claude');
         try {
@@ -142,7 +147,79 @@ export function useChat() {
     [dispatch, respond],
   );
 
-  return { send, busy };
+  const reply = useCallback(
+    (body: string) => dispatch({ type: 'message', message: { id: newId(), at: Date.now(), role: 'app', kind: 'text', text: body } }),
+    [dispatch],
+  );
+
+  /**
+   * Reads cart or order screenshots with Claude. Resolves to the cart for the
+   * person to check, or null when there is nothing to check (the reason is
+   * already in the chat). Nothing is logged until `logCart` is called.
+   */
+  const readScreenshots = useCallback(
+    async (files: File[]): Promise<Cart | null> => {
+      if (files.length === 0) return null;
+      const { data: now, today: day } = latest.current;
+      const count = Math.min(files.length, MAX_SCREENSHOTS);
+      dispatch({
+        type: 'message',
+        message: {
+          id: newId(),
+          at: Date.now(),
+          role: 'user',
+          text: count === 1 ? 'Cart screenshot' : `${count} cart screenshots`,
+          screenshots: count,
+        },
+      });
+
+      const geminiKey = now.settings.geminiKey || __DEV_GEMINI_KEY__;
+      if (!geminiKey) {
+        reply(
+          'Reading screenshots needs a free Gemini API key. Get one at aistudio.google.com/apikey, add it in Settings, then send the screenshot again.',
+        );
+        return null;
+      }
+      if (files.length > MAX_SCREENSHOTS) {
+        reply(`Only the first ${MAX_SCREENSHOTS} screenshots are read at a time.`);
+      }
+
+      setBusy('screenshot');
+      try {
+        const images = await Promise.all(files.slice(0, MAX_SCREENSHOTS).map(prepareScreenshot));
+        const { readCartWithGemini, GeminiError } = await import('../lib/gemini');
+        try {
+          return await readCartWithGemini(images, { today: day, currency: now.settings.currency }, geminiKey);
+        } catch (error) {
+          reply(`${error instanceof GeminiError ? error.message : 'Gemini could not read it.'} Nothing was logged.`);
+          return null;
+        }
+      } catch (error) {
+        reply(
+          error instanceof ScreenshotError
+            ? error.message
+            : 'The screenshot reader could not be loaded (offline?). Nothing was logged.',
+        );
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [dispatch, reply],
+  );
+
+  /** Logs a checked cart: one entry for the order or one per item, adding up to `total`. */
+  const logCart = useCallback(
+    (cart: Cart, mode: CartMode, total: number) => {
+      const items = cartToExpenses(cart, mode, total);
+      if (items.length === 0) return;
+      const from = cart.store ? `your ${cart.store} screenshot` : 'your screenshot';
+      respond({ kind: 'expenses', items }, '', 'gemini', `Read from ${from}`);
+    },
+    [respond],
+  );
+
+  return { send, busy, readScreenshots, logCart, reply };
 }
 
 function lastCompleted(type: PeriodType, data: AppData, today: string) {

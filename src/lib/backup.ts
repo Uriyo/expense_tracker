@@ -2,13 +2,13 @@ import { categoryName } from './categories';
 import type { AppData } from './types';
 
 /**
- * A full backup. The API key is left out so a backup file is safe to store
+ * A full backup. The API keys are left out so a backup file is safe to store
  * anywhere, and so is the sync bookkeeping, which only means something on the
  * device it came from.
  */
 export function toBackupJSON(data: AppData): string {
   const { sync: _sync, ...book } = data;
-  return JSON.stringify({ ...book, settings: { ...book.settings, apiKey: '' } }, null, 2);
+  return JSON.stringify({ ...book, settings: { ...book.settings, apiKey: '', geminiKey: '' } }, null, 2);
 }
 
 function csvCell(value: string | number): string {

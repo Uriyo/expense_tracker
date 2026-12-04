@@ -17,6 +17,7 @@ const settings: Settings = {
   theme: 'system',
   apiKey: '',
   model: 'claude-opus-5-5',
+  geminiKey: '',
 };
 
 let counter = 0;

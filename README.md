@@ -11,6 +11,29 @@ weekly report
 undo
 ```
 
+### Cart screenshots (Zepto, Swiggy, Instamart, Blinkit…)
+
+Tap the picture button beside the message box and pick one or more screenshots of a cart, checkout page or
+order summary. Several screenshots of one long cart are read as a single order. Google's Gemini (on the
+Gemini API's free tier) reads the items, their
+prices, the fees (delivery, handling, platform, taxes, tip), any coupon savings and the total paid, then a sheet
+shows it all to check before anything is logged:
+
+- change a price or remove an item (the total follows), correct the total or the date;
+- **One entry** logs the order as a single expense ("Zepto order, 5 items"), filed under the cart's main category;
+- **Each item** logs every item under its own category, plus one entry for fees and taxes. Savings are shared
+  across the items so the entries add up exactly to what was paid. This is the default when a cart spans
+  categories, so the dashboard shows the shampoo and the charger where they belong.
+
+This needs a free Gemini API key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey), added in
+Settings → Read cart screenshots with Gemini. Without one the chat says so and nothing is logged. No Anthropic
+key is needed for this. While developing, `GEMINI_KEY` in `.env` is used instead, but only by `npm run dev` and
+`npm run phone`: a production build never contains it, so do not add it to the host's environment variables.
+
+The free models are often busy. Daybook tries `gemini-4-hydrogen`, then `gemini-3.6-flash`, then
+`gemini-3.5-flash-lite`, and goes round once more after a short pause; reading a cart usually takes 10–60
+seconds. When all are busy, or the free daily limit is used up, the chat says to try again later.
+
 ## Run it
 
 ```bash
@@ -99,6 +122,9 @@ Offline mode and installing are not available in this preview.
 | `src/lib/categories.ts` | The nine categories and the words that point to each. |
 | `src/lib/stats.ts`, `src/lib/report.ts` | Totals, comparisons and the sentences in a report. |
 | `src/lib/claude.ts` | Optional: reads messages with Claude when an API key is set in Settings. |
+| `src/lib/gemini.ts` | Reads cart screenshots with Gemini when a Gemini key is set in Settings. |
+| `src/lib/cart.ts` | Turns a cart read from a screenshot into expenses (one for the order, or one per item). |
+| `src/components/CartSheet.tsx` | The sheet for checking a cart before it is logged. |
 | `src/state/` | Stored data (`reducer.ts` holds every state change) and the chat logic. |
 | `src/sync/` | Syncing with Supabase: `engine.ts` decides what goes up and comes down, `supabaseRemote.ts` talks to the database. |
 | `supabase/migrations/` | The database schema: tables, row level security, and the trigger that timestamps changes. |
@@ -111,4 +137,7 @@ Everything is kept in the browser's storage on the device. Signed in (see Databa
 your Supabase project, where only your account can read it.
 Settings → **Save a backup** writes a JSON file you can restore later or on another phone.
 An Anthropic API key, if you add one, stays on the device and is left out of backups; with a key set,
-each message you send is sent to Anthropic to be read.
+each message you send is sent to Anthropic to be read. With a Gemini key set, any screenshot you pick is shrunk
+to a JPEG and sent to Google to be read; on the free tier Google may use it to improve its products. Screenshots
+are not stored on the device or in the database; only the expenses you log are. Both keys stay on the device
+and are left out of backups.

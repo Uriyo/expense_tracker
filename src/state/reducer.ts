@@ -26,6 +26,7 @@ export function defaultSettings(): Settings {
     theme: 'system',
     apiKey: '',
     model: 'claude-opus-5-5',
+    geminiKey: '',
   };
 }
 
@@ -73,6 +74,7 @@ function cleanSettings(raw: unknown): Settings {
     theme: raw.theme === 'light' || raw.theme === 'dark' ? raw.theme : 'system',
     apiKey: typeof raw.apiKey === 'string' ? raw.apiKey : '',
     model: raw.model === 'claude-haiku-5-5' ? 'claude-haiku-5-5' : 'claude-opus-5-5',
+    geminiKey: typeof raw.geminiKey === 'string' ? raw.geminiKey : '',
   };
 }
 

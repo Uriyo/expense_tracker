@@ -52,7 +52,10 @@ export function SettingsSheet({ onClose }: { onClose(): void }) {
       const restored = sanitize(JSON.parse(await picked.text()));
       if (!restored) throw new Error('not a backup');
       // The key is never written to a backup, so keep the one already on this device.
-      dispatch({ type: 'replace', data: { ...restored, settings: { ...restored.settings, apiKey: settings.apiKey } } });
+      dispatch({
+        type: 'replace',
+        data: { ...restored, settings: { ...restored.settings, apiKey: settings.apiKey, geminiKey: settings.geminiKey } },
+      });
       setStatus(
         linked
           ? `Restored ${restored.expenses.length} expenses from the backup. They are merged with what is in your account.`
@@ -170,6 +173,34 @@ export function SettingsSheet({ onClose }: { onClose(): void }) {
             </select>
           </label>
         )}
+      </div>
+
+      <div className="settings-group">
+        <h3>Read cart screenshots with Gemini</h3>
+        <p>
+          Send a screenshot of a Zepto, Swiggy or Instamart cart in the chat and Google’s Gemini reads the items, fees
+          and total for you to check. Gemini’s free tier is enough for this: get a key at{' '}
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
+            aistudio.google.com/apikey
+          </a>
+          .
+        </p>
+        <label className="field">
+          <span>Gemini API key</span>
+          <input
+            className="input"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={__DEV_GEMINI_KEY__ ? 'Using GEMINI_KEY from .env' : 'Paste your key'}
+            value={settings.geminiKey}
+            onChange={(event) => set({ geminiKey: event.target.value.trim() })}
+          />
+          <p className="field-help">
+            Kept on this device only and left out of backups. Each screenshot you send goes to Google to be read. On the
+            free tier Google may use what you send to improve its products, so the cart’s contents are seen by Google.
+          </p>
+        </label>
       </div>
 
       <SyncSettings />

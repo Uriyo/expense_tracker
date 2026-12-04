@@ -12,3 +12,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** GEMINI_KEY from .env while running the dev server; always empty in a production build. */
+declare const __DEV_GEMINI_KEY__: string;

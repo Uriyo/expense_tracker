@@ -1,6 +1,7 @@
-import { ArrowUp, Mic, Square } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { ArrowUp, ImagePlus, Images, Mic, Square } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { useSpeech } from '../hooks/useSpeech';
+import type { Cart } from '../lib/cart';
 import { diffDays, formatLong, formatRelativeDay, periodOf, toISO } from '../lib/dates';
 import { formatMoney, formatMoneyRound } from '../lib/money';
 import { buildReport } from '../lib/report';
@@ -9,6 +10,7 @@ import { useStore } from '../state/store';
 import { useUI } from '../state/ui';
 import { useChat } from '../state/useChat';
 import { ExpenseRow } from './bits';
+import { CartSheet } from './CartSheet';
 
 const EXAMPLES = ['Coffee 150 and auto 80', 'Paid 1200 for electricity yesterday', 'How much did I spend this week?'];
 
@@ -30,8 +32,24 @@ function groupByDay(messages: ChatMessage[]): DayGroup[] {
 
 export function ChatView({ active }: { active: boolean }) {
   const { data, today } = useStore();
-  const { send, busy } = useChat();
+  const { send, busy, readScreenshots, logCart, reply } = useChat();
   const [draft, setDraft] = useState('');
+  const [cart, setCart] = useState<Cart | null>(null);
+
+  const onScreenshots = useCallback(
+    async (files: File[]) => {
+      const read = await readScreenshots(files);
+      if (read) setCart(read);
+    },
+    [readScreenshots],
+  );
+  const closeCart = useCallback(
+    (logged: boolean) => {
+      setCart(null);
+      if (!logged) reply('Nothing was logged from the screenshot.');
+    },
+    [reply],
+  );
   const thread = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -77,7 +95,10 @@ export function ChatView({ active }: { active: boolean }) {
           {data.messages.length === 0 && (
             <div className="welcome">
               <h2>What did you spend?</h2>
-              <p>Type it or say it the way you would tell a friend. Daybook works out the amount, the category and the date.</p>
+              <p>
+                Type it or say it the way you would tell a friend. Daybook works out the amount, the category and the date. You can
+                also send a screenshot of a Zepto or Swiggy cart.
+              </p>
               <div className="examples">
                 {EXAMPLES.map((example) => (
                   <button
@@ -121,7 +142,7 @@ export function ChatView({ active }: { active: boolean }) {
 
           {busy && (
             <div className="row" role="status">
-              <div className="what reply">Reading…</div>
+              <div className="what reply">{busy === 'screenshot' ? 'Reading the screenshot…' : 'Reading…'}</div>
             </div>
           )}
         </div>
@@ -130,10 +151,13 @@ export function ChatView({ active }: { active: boolean }) {
       <Composer
         draft={draft}
         setDraft={setDraft}
-        busy={busy}
+        busy={busy !== false}
         inputRef={input}
         onSend={(text, viaVoice) => void send(text, { viaVoice })}
+        onScreenshots={(files) => void onScreenshots(files)}
       />
+
+      {cart && <CartSheet cart={cart} onLog={logCart} onClose={closeCart} />}
     </section>
   );
 }
@@ -152,6 +176,7 @@ function Message({ message, byId, dayDate, onRetry }: MessageProps) {
       <div className="said">
         <p>
           {message.viaVoice && <Mic size={14} aria-label="Spoken" />}
+          {message.screenshots !== undefined && <Images size={14} aria-hidden="true" />}
           {message.text}
         </p>
       </div>
@@ -248,11 +273,13 @@ interface ComposerProps {
   busy: boolean;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   onSend(text: string, viaVoice: boolean): void;
+  onScreenshots(files: File[]): void;
 }
 
-function Composer({ draft, setDraft, busy, inputRef, onSend }: ComposerProps) {
+function Composer({ draft, setDraft, busy, inputRef, onSend, onScreenshots }: ComposerProps) {
   const { data } = useStore();
   const speech = useSpeech(data.settings.voiceLang);
+  const picker = useRef<HTMLInputElement>(null);
   const typedBefore = useRef('');
   const spoken = useRef(false);
 
@@ -312,6 +339,28 @@ function Composer({ draft, setDraft, busy, inputRef, onSend }: ComposerProps) {
             {speech.listening ? <Square size={18} fill="currentColor" aria-hidden="true" /> : <Mic size={22} aria-hidden="true" />}
           </button>
         )}
+        <button
+          type="button"
+          className="icon-btn attach"
+          aria-label="Read a cart screenshot"
+          disabled={busy}
+          onClick={() => picker.current?.click()}
+        >
+          <ImagePlus size={22} aria-hidden="true" />
+        </button>
+        <input
+          ref={picker}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            // Clear it so picking the same screenshot again still fires.
+            event.target.value = '';
+            if (files.length > 0) onScreenshots(files);
+          }}
+        />
         <textarea
           ref={inputRef}
           rows={1}
