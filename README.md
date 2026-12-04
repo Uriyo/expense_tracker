@@ -1,4 +1,4 @@
-# Daybook
+# Daybook_log
 
 A chat-first expense tracker for one person, built for a phone (designed at Samsung S24 size, 360 × 780).
 Type or say what you spent; Daybook logs it and keeps the dashboard and the weekly and monthly reports up to date.
