@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { useSync } from '../sync/SyncProvider';
+import { PasscodeForm } from './PasscodeForm';
 
 function formatWhen(at: number): string {
   const when = new Date(at);
@@ -15,13 +16,10 @@ function waiting(count: number): string {
   return count === 1 ? '1 change is waiting to sync.' : `${count} changes are waiting to sync.`;
 }
 
-/** The "Sync" group in Settings: sign in, see where things stand, sign out. */
+/** The "Sync" group in Settings: unlock with the passcode, see where things stand, change or forget. */
 export function SyncSettings() {
   const sync = useSync();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; bad: boolean } | null>(null);
+  const [changing, setChanging] = useState(false);
 
   if (sync.status === 'off') {
     return (
@@ -36,69 +34,18 @@ export function SyncSettings() {
     );
   }
 
-  const submit = async (action: 'in' | 'up', event?: FormEvent) => {
-    event?.preventDefault();
-    if (!email.trim() || !password) {
-      setMessage({ text: 'Enter an email address and a password.', bad: true });
-      return;
-    }
-    setBusy(true);
-    setMessage(null);
-    const outcome = action === 'in' ? await sync.signIn(email.trim(), password) : await sync.signUp(email.trim(), password);
-    setBusy(false);
-    if (!outcome.ok) setMessage({ text: outcome.message, bad: true });
-    else if (outcome.confirmEmail) {
-      setMessage({ text: `Account created. Open the confirmation link sent to ${email.trim()}, then sign in here.`, bad: false });
-    } else {
-      setPassword('');
-    }
-  };
-
   if (sync.status === 'starting' || sync.status === 'signed-out') {
+    const choose = sync.passcodeSet === false;
     return (
       <div className="settings-group">
         <h3>Sync</h3>
         <p>
-          Sign in to keep this book in your database. It is backed up there, and stays the same on every device you sign
-          in on. What is already on this device is uploaded the first time.
+          {choose
+            ? 'Choose a passcode to keep your book in your database. You enter it once on each device, and the device stays connected after that.'
+            : 'Enter your passcode to connect this device. It stays connected after that, and your book stays the same on every device.'}{' '}
+          What is already on this device is uploaded the first time.
         </p>
-        <form onSubmit={(event) => void submit('in', event)}>
-          <label className="field">
-            <span>Email</span>
-            <input
-              className="input"
-              type="email"
-              autoComplete="email"
-              inputMode="email"
-              autoCapitalize="none"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span>Password</span>
-            <input
-              className="input"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </label>
-          {message && (
-            <p className={message.bad ? 'field-error' : 'field-help'} role={message.bad ? 'alert' : 'status'}>
-              {message.text}
-            </p>
-          )}
-          <div className="actions" style={{ marginTop: 16 }}>
-            <button type="submit" className="btn primary" disabled={busy}>
-              {busy ? 'Working…' : 'Sign in'}
-            </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => void submit('up')}>
-              Create account
-            </button>
-          </div>
-        </form>
+        <PasscodeForm key={choose ? 'choose' : 'enter'} mode={choose ? 'choose' : 'enter'} />
       </div>
     );
   }
@@ -108,16 +55,15 @@ export function SyncSettings() {
       <div className="settings-group">
         <h3>Sync</h3>
         <p className="field-error" role="alert">
-          You are signed in as {sync.email}, but the book on this device belongs to a different account, so nothing is
-          being synced.
+          The book on this device was synced with a different database account, so nothing is being synced.
         </p>
         <p>
-          Sign out and sign in with the account this book belongs to. To switch this device to {sync.email} instead, sign
-          out, erase the book from this device under “Your data”, then sign in again.
+          To use this device with your passcode, forget this device, erase the book from it under “Your data” (save a
+          backup first if you need it), then unlock it again.
         </p>
         <div className="stack">
-          <button type="button" className="btn" onClick={() => void sync.signOut()}>
-            Sign out
+          <button type="button" className="btn" onClick={() => void sync.forgetDevice()}>
+            Forget this device
           </button>
         </div>
       </div>
@@ -136,7 +82,7 @@ export function SyncSettings() {
   return (
     <div className="settings-group">
       <h3>Sync</h3>
-      <p>Signed in as {sync.email}. This book is kept in your database and on this device.</p>
+      <p>This device is connected. Your book is kept in your database and on this device.</p>
       <p className={sync.status === 'error' ? 'field-error' : undefined} role="status">
         {state}
         {(sync.status === 'offline' || sync.status === 'error') && sync.pending > 0 ? ` ${waiting(sync.pending)}` : ''}
@@ -146,11 +92,17 @@ export function SyncSettings() {
         <button type="button" className="btn" disabled={sync.status === 'syncing'} onClick={sync.syncNow}>
           Sync now
         </button>
-        <button type="button" className="btn" onClick={() => void sync.signOut()}>
-          Sign out
+        <button type="button" className="btn" aria-expanded={changing} onClick={() => setChanging(!changing)}>
+          Change passcode
         </button>
       </div>
-      <p className="field-help">Signing out leaves the book on this device; it stops syncing until you sign in again.</p>
+      {changing && <PasscodeForm mode="change" autoFocus />}
+      <div className="stack">
+        <button type="button" className="btn" onClick={() => void sync.forgetDevice()}>
+          Forget this device
+        </button>
+      </div>
+      <p className="field-help">Forgetting leaves the book on this device; it stops syncing until the passcode is entered again.</p>
     </div>
   );
 }

@@ -27,7 +27,7 @@ export function SettingsSheet({ onClose }: { onClose(): void }) {
   const file = useRef<HTMLInputElement>(null);
   const sync = useSync();
 
-  // What "erase" reaches depends on whether this device is signed in to the account.
+  // What "erase" reaches depends on whether this device is unlocked and syncing.
   const linked = data.sync.userId !== null;
   const signedIn = linked && !['off', 'starting', 'signed-out', 'blocked'].includes(sync.status);
   const count = `${data.expenses.length} ${data.expenses.length === 1 ? 'expense' : 'expenses'}`;
@@ -37,7 +37,7 @@ export function SettingsSheet({ onClose }: { onClose(): void }) {
     const failure = await sync.eraseEverything();
     setErasing(false);
     setConfirmErase(false);
-    setStatus(failure ?? (signedIn ? 'Everything was erased, here and in your account.' : 'Everything was erased from this device.'));
+    setStatus(failure ?? (signedIn ? 'Everything was erased, here and in your database.' : 'Everything was erased from this device.'));
   };
 
   const set = (patch: Partial<Settings>) => dispatch({ type: 'settings', patch });
@@ -58,7 +58,7 @@ export function SettingsSheet({ onClose }: { onClose(): void }) {
       });
       setStatus(
         linked
-          ? `Restored ${restored.expenses.length} expenses from the backup. They are merged with what is in your account.`
+          ? `Restored ${restored.expenses.length} expenses from the backup. They are merged with what is in your database.`
           : `Restored ${restored.expenses.length} expenses from the backup.`,
       );
     } catch {
@@ -214,7 +214,7 @@ export function SettingsSheet({ onClose }: { onClose(): void }) {
           {signedIn
             ? `${count}, kept in your database and on this device.`
             : linked
-              ? `${count} on this device. Sign in above to sync them with your account again.`
+              ? `${count} on this device. Unlock it with your passcode above to sync them again.`
               : `${count}, stored only on this device. Clearing the browser's site data erases them, so save a backup now and then.`}
         </p>
         <div className="stack">
@@ -241,9 +241,9 @@ export function SettingsSheet({ onClose }: { onClose(): void }) {
             <>
               <p className="field-error" role="alert">
                 {signedIn
-                  ? 'This deletes every expense and the whole chat from this device and from your account, so they disappear from your other devices too. It cannot be undone.'
+                  ? 'This deletes every expense and the whole chat from this device and from your database, so they disappear from your other devices too. It cannot be undone.'
                   : linked
-                    ? 'This deletes the book from this device only. The copy in your account stays, and comes back when you sign in.'
+                    ? 'This deletes the book from this device only. The copy in your database stays, and comes back when you unlock this device.'
                     : 'This deletes every expense and the whole chat from this device. It cannot be undone.'}
               </p>
               <div className="actions">

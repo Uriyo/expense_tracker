@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChatView } from './components/ChatView';
 import { DashboardView } from './components/DashboardView';
 import { EditSheet } from './components/EditSheet';
+import { PasscodeGate } from './components/PasscodeGate';
 import { ReportsView } from './components/ReportsView';
 import { SettingsSheet } from './components/SettingsSheet';
 import type { Period } from './lib/dates';
@@ -163,6 +164,7 @@ function Shell() {
         </nav>
       </div>
 
+      <PasscodeGate />
       {editing && <EditSheet key={editing.id} expense={editing} onClose={closeEdit} />}
       {settingsOpen && <SettingsSheet onClose={closeSettings} />}
     </UIContext.Provider>

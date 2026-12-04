@@ -18,7 +18,22 @@ const SUPABASE_STAND_IN = `
   create role anon nologin;
   create role authenticated nologin;
   create schema auth;
-  create table auth.users (id uuid primary key);
+  create table auth.users (
+    instance_id uuid, id uuid primary key, aud text, role text, email text, encrypted_password text,
+    email_confirmed_at timestamptz, raw_app_meta_data jsonb, raw_user_meta_data jsonb,
+    created_at timestamptz, updated_at timestamptz, confirmation_token text, recovery_token text,
+    email_change text, email_change_token_new text, email_change_token_current text,
+    phone_change text, phone_change_token text, reauthentication_token text
+  );
+  create table auth.identities (
+    id uuid primary key default gen_random_uuid(), provider_id text not null,
+    user_id uuid not null references auth.users (id) on delete cascade, identity_data jsonb not null,
+    provider text not null, last_sign_in_at timestamptz, created_at timestamptz, updated_at timestamptz
+  );
+  -- pgcrypto's bcrypt, which Supabase keeps in the extensions schema.
+  create schema extensions;
+  create function extensions.gen_salt(text) returns text language sql as $$ select 'salt' $$;
+  create function extensions.crypt(text, text) returns text language sql as $$ select 'bcrypt:' || $1 $$;
   create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   grant usage on schema auth to anon, authenticated;
@@ -33,8 +48,19 @@ const SUPABASE_STAND_IN = `
 
 let db: PGlite;
 
+/** A database with the stand-ins and every migration applied. */
+async function migrated(seedUsers: boolean): Promise<PGlite> {
+  const fresh = new PGlite();
+  await fresh.exec(seedUsers ? SUPABASE_STAND_IN : SUPABASE_STAND_IN.replace(/insert into auth\.users[^;]*;/, ''));
+  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
+    await fresh.exec(readFileSync(MIGRATIONS + file, 'utf8'));
+  }
+  return fresh;
+}
+
 /** Runs statements the way a signed-in (or anonymous) request reaches the database. */
-async function as<T = Record<string, unknown>>(user: string | null, sql: string, params: unknown[] = []): Promise<T[]> {
+async function as<T = Record<string, unknown>>(user: string | null, sql: string, params: unknown[] = [], on: PGlite = db): Promise<T[]> {
+  const db = on;
   await db.exec(`set role ${user ? 'authenticated' : 'anon'}`);
   await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [user ?? '']);
   try {
@@ -54,11 +80,7 @@ const UPSERT = `
   returning updated_at`;
 
 beforeAll(async () => {
-  db = new PGlite();
-  await db.exec(SUPABASE_STAND_IN);
-  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
-    await db.exec(readFileSync(MIGRATIONS + file, 'utf8'));
-  }
+  db = await migrated(true);
 }, 60_000);
 
 describe('the migration', () => {
@@ -198,5 +220,50 @@ describe('syncing rules', () => {
     await db.exec(`delete from auth.users where id = '${BOB}'`);
     const { rows } = await db.query(`select 1 from public.expenses where user_id = '${BOB}'`);
     expect(rows).toEqual([]);
+  });
+});
+
+describe('passcode set-up', () => {
+  let empty: PGlite;
+  beforeAll(async () => {
+    empty = await migrated(false);
+  }, 60_000);
+
+  const isSetUp = async (on: PGlite) =>
+    (await as<{ ok: boolean }>(null, `select public.daybook_is_set_up() as ok`, [], on))[0].ok;
+
+  it('starts out not set up', async () => {
+    expect(await isSetUp(empty)).toBe(false);
+  });
+
+  it('refuses a passcode shorter than 6 characters', async () => {
+    await expect(as(null, `select public.daybook_set_up('12345')`, [], empty)).rejects.toThrow(/6 to 72/);
+    expect(await isSetUp(empty)).toBe(false);
+  });
+
+  it('makes the one owner account from a visitor who is not signed in', async () => {
+    await as(null, `select public.daybook_set_up('482913')`, [], empty);
+    expect(await isSetUp(empty)).toBe(true);
+    const { rows } = await empty.query<{ email: string; encrypted_password: string; confirmed: boolean; tokens: string }>(
+      `select u.email, u.encrypted_password, u.email_confirmed_at is not null as confirmed,
+              concat_ws(',', u.confirmation_token, u.recovery_token, u.email_change_token_new) as tokens
+         from auth.users u join auth.identities i on i.user_id = u.id and i.provider = 'email'`,
+    );
+    expect(rows).toEqual([{ email: 'owner@daybook.invalid', encrypted_password: 'bcrypt:482913', confirmed: true, tokens: ',,' }]);
+  });
+
+  it('cannot be used again once a passcode is set', async () => {
+    await expect(as(null, `select public.daybook_set_up('999999')`, [], empty)).rejects.toThrow(/already set up/);
+    const { rows } = await empty.query(`select 1 from auth.users`);
+    expect(rows).toHaveLength(1);
+  });
+
+  it('refuses when the project already has other accounts', async () => {
+    await expect(as(null, `select public.daybook_set_up('482913')`)).rejects.toThrow(/already set up/);
+    expect(await isSetUp(db)).toBe(false);
+  });
+
+  it('keeps the helper that names the account private', async () => {
+    await expect(as(null, `select public.daybook_owner_email()`, [], empty)).rejects.toThrow(/permission denied/);
   });
 });

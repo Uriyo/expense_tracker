@@ -51,7 +51,7 @@ npm run build    # production build in dist/
 ## Database (Supabase)
 
 The book is kept on the device, so the app opens and logs expenses with no connection. Connect a Supabase
-project and it is also kept in Postgres there: backed up, and the same on every device you sign in on.
+project and it is also kept in Postgres there: backed up, and the same on every device you unlock with your passcode.
 Without a project the app simply stays local-only.
 
 1. **Point the app at your project.** Copy the two `VITE_` lines from `.env.example` into `.env` and fill them in
@@ -68,13 +68,28 @@ Without a project the app simply stays local-only.
    It needs the [Supabase CLI](https://supabase.com/docs/guides/cli) installed but no `supabase login`: the
    project is found from `VITE_SUPABASE_URL`. Without the CLI, paste each file in `supabase/migrations/`
    into the project's SQL editor and run them in name order.
-3. **Create your user.** In the dashboard: Authentication → Users → Add user, with auto-confirm ticked.
-   Then switch off "Allow new users to sign up" (Authentication → Sign In / Providers), since this is a
-   one-person app and its address is public once deployed. The app's own "Create account" button also works
-   while sign-ups are on, but with email confirmation on it depends on the confirmation email arriving, and
-   Supabase's built-in mailer only delivers to the project team's own addresses.
-4. **Rebuild and sign in.** `npm run build` (or restart `npm run dev`), then Settings → Sync → Sign in.
-   Whatever is already on the device is uploaded the first time.
+3. **Choose your passcode.** Rebuild (`npm run build`, or restart `npm run dev`) and open the app. The first
+   time, it asks you to choose a passcode (at least 6 characters; digits bring up the number pad). Do this
+   straight after creating the tables: until a passcode is chosen, whoever opens the app first could choose it.
+   Once it is set, the database refuses to set up another.
+4. **Unlock your other devices.** On each phone or computer, the app asks for the passcode once. The device
+   stays unlocked after that; Settings → Sync → **Forget this device** disconnects it. Whatever is already on
+   a device is uploaded the first time.
+
+There is no email or login. Under the hood the passcode is the password of a single Supabase account
+(`owner@daybook.invalid`, which no mail is ever sent to), so Supabase still checks it on the server and slows
+down repeated wrong guesses, and row level security keeps every row to that account. Use 6 or more digits:
+a short PIN can be guessed. You can switch off "Allow new users to sign up" (Authentication → Sign In /
+Providers); Daybook never uses it.
+
+Change the passcode under Settings → Sync on an unlocked device. Forgotten it? Run this in the project's SQL
+editor with a new passcode, then enter that one in the app (devices already unlocked stay unlocked):
+
+```sql
+update auth.users
+   set encrypted_password = extensions.crypt('your-new-passcode', extensions.gen_salt('bf'))
+ where email = 'owner@daybook.invalid';
+```
 
 How syncing behaves:
 
@@ -82,7 +97,7 @@ How syncing behaves:
   minute, when it returns to the foreground, and when the connection comes back.
 - If the same expense is changed on two devices, the one that uploads last wins.
 - Deleting an expense marks it deleted in the database rather than removing the row, so other devices
-  hear about it. "Erase everything" while signed in does this for the whole account. The database refuses
+  hear about it. "Erase everything" on an unlocked device does this everywhere. The database refuses
   real row deletions from the app's API for the same reason; to remove rows for good, use the dashboard.
 - The Anthropic API key, the theme and the voice language stay on each device.
 
@@ -139,8 +154,8 @@ Offline mode and installing are not available in this preview.
 
 ## Your data
 
-Everything is kept in the browser's storage on the device. Signed in (see Database above), it is also kept in
-your Supabase project, where only your account can read it.
+Everything is kept in the browser's storage on the device. Unlocked with the passcode (see Database above), it
+is also kept in your Supabase project, where only the passcode's account can read it.
 Settings → **Save a backup** writes a JSON file you can restore later or on another phone.
 An Anthropic API key, if you add one, stays on the device and is left out of backups; with a key set,
 each message you send is sent to Anthropic to be read. With a Gemini key set, any screenshot you pick is shrunk

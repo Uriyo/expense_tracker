@@ -15,30 +15,43 @@ const AFTER_FAILURE_MS = 30_000;
 /** How often an open app checks for changes made on other devices. */
 const POLL_MS = 60_000;
 
+/**
+ * Daybook has one owner, who unlocks it with a passcode. The passcode is the
+ * password of this one account (see supabase/migrations/*_daybook_passcode.sql);
+ * the address is never shown and no mail is ever sent to it.
+ */
+const OWNER_EMAIL = 'owner@daybook.invalid';
+export const MIN_PASSCODE = 6;
+
 export type SyncStatus =
   | 'off' // this build has no database configured
-  | 'starting' // restoring the saved sign-in
-  | 'signed-out'
-  | 'blocked' // signed in to a different account than the one this device's book belongs to
+  | 'starting' // restoring the saved session
+  | 'signed-out' // this device has not been unlocked with the passcode
+  | 'blocked' // unlocked, but the book on this device belongs to a different account
   | 'syncing'
   | 'synced'
   | 'pending' // changes waiting, nothing wrong
   | 'offline'
   | 'error';
 
-export type AuthOutcome = { ok: true; confirmEmail?: boolean } | { ok: false; message: string };
+export type AuthOutcome = { ok: true } | { ok: false; message: string };
 
 export interface Sync {
   status: SyncStatus;
-  email: string | null;
+  /** Whether a passcode has been chosen yet; null until known (or while offline). */
+  passcodeSet: boolean | null;
   /** Local changes the database has not received yet. */
   pending: number;
   lastSyncedAt: number | null;
   /** Why the last sync failed, in words for the person using the app. */
   problem: string | null;
-  signIn(email: string, password: string): Promise<AuthOutcome>;
-  signUp(email: string, password: string): Promise<AuthOutcome>;
-  signOut(): Promise<void>;
+  /** Connects this device; it stays connected until it is forgotten. */
+  unlock(passcode: string): Promise<AuthOutcome>;
+  /** The very first time: chooses the passcode, then unlocks this device. */
+  choosePasscode(passcode: string): Promise<AuthOutcome>;
+  changePasscode(passcode: string): Promise<AuthOutcome>;
+  /** Disconnects this device. The book stays on it; syncing stops. */
+  forgetDevice(): Promise<void>;
   syncNow(): void;
   /**
    * Erases the book. Signed in, that means the account's copy too, on every
@@ -50,16 +63,12 @@ export interface Sync {
 const SyncContext = createContext<Sync | null>(null);
 
 const AUTH_MESSAGES: Record<string, string> = {
-  invalid_credentials: 'That email and password do not match an account.',
-  email_not_confirmed: 'Confirm your email first: open the link you were sent, then sign in.',
-  user_already_exists: 'An account with that email already exists. Sign in instead.',
-  email_exists: 'An account with that email already exists. Sign in instead.',
-  weak_password: 'Choose a longer password: at least 6 characters.',
-  email_address_invalid: 'That email address does not look right.',
-  validation_failed: 'Enter an email address and a password.',
-  over_email_send_rate_limit: 'Too many emails were sent just now. Wait a minute and try again.',
-  over_request_rate_limit: 'Too many attempts. Wait a minute and try again.',
-  signup_disabled: 'New accounts are switched off for this project. Turn sign-ups on in the Supabase dashboard.',
+  invalid_credentials: 'That passcode is not right.',
+  weak_password: `Choose a passcode of at least ${MIN_PASSCODE} characters.`,
+  same_password: 'That is already your passcode.',
+  validation_failed: 'Enter the passcode.',
+  over_request_rate_limit: 'Too many tries. Wait a few minutes and try again.',
+  reauthentication_needed: 'Forget this device, unlock it again, then change the passcode.',
 };
 
 function looksOffline(message: string): boolean {
@@ -87,7 +96,7 @@ function syncProblem(error: unknown): Problem {
     return { offline: false, message: 'The database has no Daybook tables yet. Run the migration in supabase/migrations (the README has the steps).' };
   }
   if (code === 'PGRST301' || code === 'PGRST303' || /jwt/i.test(message)) {
-    return { offline: false, message: 'Your sign-in has expired. Sign out and sign in again.' };
+    return { offline: false, message: 'This device needs the passcode again. Forget this device, then unlock it.' };
   }
   if (code === '42501') {
     return { offline: false, message: 'The database refused the request. Check that the migration ran completely.' };
@@ -100,6 +109,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [client, setClient] = useState<SupabaseClient | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [restored, setRestored] = useState(false);
+  const [passcodeSet, setPasscodeSet] = useState<boolean | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
 
@@ -189,32 +199,62 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     };
   }, [ready, run]);
 
-  const signIn = useCallback(
-    async (email: string, password: string): Promise<AuthOutcome> => {
-      if (!client) return { ok: false, message: 'Sync is still starting. Try again in a moment.' };
-      const { error } = await client.auth.signInWithPassword({ email, password });
+  // While locked, find out whether a passcode exists yet, to ask to choose one or enter it.
+  const signedOut = restored && userId === null;
+  useEffect(() => {
+    if (!client || !signedOut) return;
+    let cancelled = false;
+    const check = async () => {
+      const { data: isSet, error } = await client.rpc('daybook_is_set_up');
+      if (!cancelled && !error && typeof isSet === 'boolean') setPasscodeSet(isSet);
+    };
+    void check();
+    window.addEventListener('online', check);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', check);
+    };
+  }, [client, signedOut]);
+
+  const unlock = useCallback(
+    async (passcode: string): Promise<AuthOutcome> => {
+      if (!client) return { ok: false, message: 'Still starting. Try again in a moment.' };
+      const { error } = await client.auth.signInWithPassword({ email: OWNER_EMAIL, password: passcode });
       return error ? { ok: false, message: authMessage(error) } : { ok: true };
     },
     [client],
   );
 
-  const signUp = useCallback(
-    async (email: string, password: string): Promise<AuthOutcome> => {
-      if (!client) return { ok: false, message: 'Sync is still starting. Try again in a moment.' };
-      const { data: created, error } = await client.auth.signUp({
-        email,
-        password,
-        options: { emailRedirectTo: window.location.origin + window.location.pathname },
-      });
-      if (error) return { ok: false, message: authMessage(error) };
-      // No session yet means the project wants the email confirmed first.
-      return { ok: true, confirmEmail: created.session === null };
+  const choosePasscode = useCallback(
+    async (passcode: string): Promise<AuthOutcome> => {
+      if (!client) return { ok: false, message: 'Still starting. Try again in a moment.' };
+      if (passcode.length < MIN_PASSCODE) return { ok: false, message: AUTH_MESSAGES.weak_password };
+      const { error } = await client.rpc('daybook_set_up', { passcode });
+      if (error) {
+        if (looksOffline(error.message)) return { ok: false, message: 'Could not reach the server. Check the connection and try again.' };
+        // Set up from another device in the meantime: ask for that passcode instead.
+        if (/already set up/i.test(error.message)) setPasscodeSet(true);
+        return { ok: false, message: error.message };
+      }
+      setPasscodeSet(true);
+      return unlock(passcode);
+    },
+    [client, unlock],
+  );
+
+  const changePasscode = useCallback(
+    async (passcode: string): Promise<AuthOutcome> => {
+      if (!client) return { ok: false, message: 'Still starting. Try again in a moment.' };
+      if (passcode.length < MIN_PASSCODE) return { ok: false, message: AUTH_MESSAGES.weak_password };
+      const { error } = await client.auth.updateUser({ password: passcode });
+      return error ? { ok: false, message: authMessage(error) } : { ok: true };
     },
     [client],
   );
 
-  const signOut = useCallback(async () => {
-    await client?.auth.signOut();
+  const forgetDevice = useCallback(async () => {
+    // Only this device's session: the others stay connected.
+    await client?.auth.signOut({ scope: 'local' });
     setProblem(null);
   }, [client]);
 
@@ -253,17 +293,18 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Sync>(
     () => ({
       status,
-      email: session?.user.email ?? null,
+      passcodeSet,
       pending,
       lastSyncedAt: data.sync.lastSyncedAt,
       problem: problem?.message ?? null,
-      signIn,
-      signUp,
-      signOut,
+      unlock,
+      choosePasscode,
+      changePasscode,
+      forgetDevice,
       syncNow: () => void run(),
       eraseEverything,
     }),
-    [status, session, pending, data.sync.lastSyncedAt, problem, signIn, signUp, signOut, run, eraseEverything],
+    [status, passcodeSet, pending, data.sync.lastSyncedAt, problem, unlock, choosePasscode, changePasscode, forgetDevice, run, eraseEverything],
   );
 
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;

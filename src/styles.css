@@ -1209,6 +1209,48 @@ button:disabled {
   align-items: center;
 }
 
+/* ---------- Passcode ---------- */
+
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  overflow-y: auto;
+  background: var(--paper);
+  padding: calc(env(safe-area-inset-top) + 40px) 24px calc(env(safe-area-inset-bottom) + 24px);
+}
+
+.gate-card {
+  max-width: 400px;
+  margin: 0 auto;
+}
+
+.gate h2 {
+  margin-top: 28px;
+  font-family: var(--font-head);
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.gate-card > p {
+  margin-top: 8px;
+  color: var(--ink-2);
+  max-width: 46ch;
+}
+
+.gate .btn.primary {
+  width: 100%;
+}
+
+.gate-skip {
+  margin-top: 20px;
+}
+
+.input.passcode {
+  font-size: 22px;
+  letter-spacing: 0.3em;
+}
+
 /* ---------- Cart from a screenshot ---------- */
 
 .cart-lead {
