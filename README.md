@@ -69,6 +69,19 @@ home-screen install both require it.
 
 After the first visit it works offline.
 
+**If the host builds the site itself from the repository** (Vercel, Netlify and Cloudflare Pages do), it
+never sees `.env`, which is deliberately kept out of git. The site then builds without a database and
+Settings → Sync says "This build is not connected to a database". Add the two variables in the host's
+settings and deploy again; they are read at build time, so saving them is not enough.
+
+| Name | Value |
+|---|---|
+| `VITE_SUPABASE_URL` | the same value as in `.env` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` (or `VITE_SUPABASE_ANON_KEY`) | the same value as in `.env` |
+
+On Vercel: Project → Settings → Environment Variables, then Deployments → ⋯ → Redeploy.
+Do not add `DB_PASSWORD` there: only `npm run db:push` on your own computer needs it.
+
 To try it on the phone before deploying, with the phone on the same Wi-Fi as this computer:
 
 ```bash

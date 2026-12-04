@@ -29,8 +29,8 @@ export function SyncSettings() {
         <h3>Sync</h3>
         <p>
           This build is not connected to a database, so the book lives on this device only. To back it up and use it on
-          other devices, add your Supabase project’s URL and key to the <code>.env</code> file and rebuild. The README has
-          the steps.
+          other devices, give the build your Supabase project’s URL and key and rebuild: in the <code>.env</code> file on
+          a computer, or in the host’s environment variables for a deployed site. The README has the steps.
         </p>
       </div>
     );
