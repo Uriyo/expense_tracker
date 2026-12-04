@@ -38,6 +38,8 @@ export interface UserMessage extends MessageBase {
   viaVoice?: boolean;
   /** How many screenshots were sent with this message, when it is a cart upload. */
   screenshots?: number;
+  /** True when it is a bank or card statement sent to catch up. */
+  statement?: boolean;
 }
 
 /** Rows of expenses: freshly logged ones, or the answer to "biggest expenses". */

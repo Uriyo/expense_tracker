@@ -135,13 +135,30 @@ function failureFor(status: number, detail: string): GeminiError {
   return new GeminiError(`Gemini returned an error (${status}).`);
 }
 
-export async function readCartWithGemini(
-  images: ScreenshotImage[],
-  ctx: { today: string; currency: string },
-  apiKey: string,
-): Promise<Cart> {
-  // "Busy" answers come back within a few seconds, so after a pause it is worth
-  // going round once more. A model that timed out is not asked a second time.
+/** One piece of what is sent: a picture, a PDF, or words. */
+export type GeminiPart =
+  | { type: 'image'; data: string; mime_type: string }
+  | { type: 'document'; data: string; mime_type: 'application/pdf' }
+  | { type: 'text'; text: string };
+
+export interface GeminiRequest<T> {
+  system: string;
+  input: GeminiPart[];
+  /** JSON schema Gemini must follow. */
+  schema: object;
+  thinking: 'low' | 'medium' | 'high';
+  /** Checks the parsed JSON. Throws a GeminiError (tryAnother when worth asking another model). */
+  read(json: unknown): T;
+  /** Multiplies each model's time limit, for long inputs such as a statement. */
+  slowness?: number;
+}
+
+/**
+ * Asks the free models in turn until one answers. "Busy" answers come back
+ * within a few seconds, so after a pause it is worth going round once more.
+ * A model that timed out is not asked a second time.
+ */
+export async function askGemini<T>(request: GeminiRequest<T>, apiKey: string): Promise<T> {
   let last: GeminiError | null = null;
   let queue: (typeof GEMINI_MODELS)[number][] = [...GEMINI_MODELS];
   for (let round = 0; round < 2 && queue.length > 0; round++) {
@@ -149,7 +166,7 @@ export async function readCartWithGemini(
     for (const model of queue) {
       if (last) await pause(2_000);
       try {
-        return toCart(await askModel(model.id, model.timeoutMs, images, ctx, apiKey), ctx.today);
+        return request.read(await askModel(model.id, model.timeoutMs * (request.slowness ?? 1), request, apiKey));
       } catch (error) {
         if (!(error instanceof GeminiError) || !error.tryAnother) throw error;
         last = error;
@@ -161,35 +178,51 @@ export async function readCartWithGemini(
   throw last ?? new GeminiError('Gemini could not be reached.');
 }
 
+export function readCartWithGemini(
+  images: ScreenshotImage[],
+  ctx: { today: string; currency: string },
+  apiKey: string,
+): Promise<Cart> {
+  return askGemini(
+    {
+      system: SYSTEM,
+      input: [
+        ...images.map((image): GeminiPart => ({ type: 'image', data: image.data, mime_type: image.mediaType })),
+        {
+          type: 'text',
+          text: [
+            `Today is ${formatWeekdayLong(ctx.today)}, ${ctx.today}.`,
+            `Currency: ${ctx.currency}.`,
+            images.length === 1 ? 'Read this screenshot.' : `Read these ${images.length} screenshots as one order.`,
+          ].join('\n'),
+        },
+      ],
+      schema: JSON_SCHEMA,
+      // Matching items across overlapping screenshots and telling fees from
+      // savings is worth some thought; more than this mostly adds waiting.
+      thinking: 'medium',
+      read: (json) => {
+        const parsed = Result.safeParse(json);
+        // Malformed: another model may do better.
+        if (!parsed.success) throw new GeminiError('Gemini returned something Daybook could not read.', true);
+        return toCart(parsed.data, ctx.today);
+      },
+    },
+    apiKey,
+  );
+}
+
 function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function askModel(
-  model: string,
-  timeoutMs: number,
-  images: ScreenshotImage[],
-  ctx: { today: string; currency: string },
-  apiKey: string,
-): Promise<z.infer<typeof Result>> {
+async function askModel(model: string, timeoutMs: number, request: GeminiRequest<unknown>, apiKey: string): Promise<unknown> {
   const body = {
     model,
-    system_instruction: SYSTEM,
-    input: [
-      ...images.map((image) => ({ type: 'image', data: image.data, mime_type: image.mediaType })),
-      {
-        type: 'text',
-        text: [
-          `Today is ${formatWeekdayLong(ctx.today)}, ${ctx.today}.`,
-          `Currency: ${ctx.currency}.`,
-          images.length === 1 ? 'Read this screenshot.' : `Read these ${images.length} screenshots as one order.`,
-        ].join('\n'),
-      },
-    ],
-    // Matching items across overlapping screenshots and telling fees from
-    // savings is worth some thought; more than this mostly adds waiting.
-    generation_config: { thinking_level: 'medium' },
-    response_format: { type: 'text', mime_type: 'application/json', schema: JSON_SCHEMA },
+    system_instruction: request.system,
+    input: request.input,
+    generation_config: { thinking_level: request.thinking },
+    response_format: { type: 'text', mime_type: 'application/json', schema: request.schema },
     // Nothing to continue later, so ask Google not to keep the conversation.
     store: false,
   };
@@ -226,7 +259,7 @@ async function askModel(
     .map((part) => (part.type === 'text' ? (part.text ?? '') : ''))
     .join('');
   try {
-    return Result.parse(JSON.parse(text));
+    return JSON.parse(text);
   } catch {
     // Cut off or malformed: another model may do better.
     throw new GeminiError('Gemini returned something Daybook could not read.', true);

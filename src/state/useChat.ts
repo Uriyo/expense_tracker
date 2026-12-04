@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HELP_TEXT, INCOME_TEXT, UNKNOWN_TEXT, answerQuery, lastLogged, removedText } from '../lib/answers';
 import { cartToExpenses, type Cart, type CartMode } from '../lib/cart';
+import type { QuickPick } from '../lib/habits';
+import { linesToExpenses, type Statement, type StatementLine } from '../lib/statement';
 import { periodOf, shiftPeriod } from '../lib/dates';
 import { parseMessage, type ParseContext, type Parsed } from '../lib/parser';
 import { MAX_SCREENSHOTS, ScreenshotError, prepareScreenshot } from '../lib/screenshots';
@@ -17,7 +19,10 @@ interface SendOptions {
 }
 
 /** What the chat is waiting on, if anything. */
-export type Busy = false | 'message' | 'screenshot';
+export type Busy = false | 'message' | 'screenshot' | 'statement';
+
+/** What reading a statement came to: the statement to check, a locked PDF, or nothing (the reason is in the chat). */
+export type StatementOutcome = { statement: Statement } | { locked: true; wrongPassword: boolean } | null;
 
 export function useChat() {
   const { data, dispatch, today } = useStore();
@@ -221,7 +226,63 @@ export function useChat() {
     [respond],
   );
 
-  return { send, busy, readScreenshots, logCart, reply };
+  /** Logs a usual entry in one tap, for today, as if it had been typed. */
+  const quickLog = useCallback(
+    (pick: QuickPick) => {
+      const { today: day } = latest.current;
+      dispatch({ type: 'message', message: { id: newId(), at: Date.now(), role: 'user', text: `${pick.note} ${pick.amount}` } });
+      respond({ kind: 'expenses', items: [{ ...pick, date: day }] }, '', 'device');
+    },
+    [dispatch, respond],
+  );
+
+  /**
+   * Reads a bank or card statement. `password` is given when the person has
+   * typed one for a locked PDF; the upload itself was already in the chat then.
+   */
+  const readStatement = useCallback(
+    async (file: File, password?: string): Promise<StatementOutcome> => {
+      const { data: now, today: day } = latest.current;
+      if (password === undefined) {
+        dispatch({ type: 'message', message: { id: newId(), at: Date.now(), role: 'user', text: file.name, statement: true } });
+      }
+      const geminiKey = now.settings.geminiKey || __DEFAULT_GEMINI_KEY__;
+      if (!geminiKey) {
+        reply('Reading a statement needs a free Gemini API key. Get one at aistudio.google.com/apikey, add it in Settings, then send it again.');
+        return null;
+      }
+      setBusy('statement');
+      try {
+        const { readStatementWithGemini, LockedPdfError } = await import('../lib/statementReader');
+        const { GeminiError } = await import('../lib/gemini');
+        try {
+          return { statement: await readStatementWithGemini(file, { today: day, currency: now.settings.currency, password }, geminiKey) };
+        } catch (error) {
+          if (error instanceof LockedPdfError) return { locked: true, wrongPassword: error.wrongPassword };
+          reply(`${error instanceof GeminiError ? error.message : 'Gemini could not read it.'} Nothing was added.`);
+          return null;
+        }
+      } catch {
+        reply('The statement reader could not be loaded. Reload the page (and check you are online), then send it again. Nothing was added.');
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [dispatch, reply],
+  );
+
+  /** Adds the statement lines the person ticked, on their own dates. */
+  const logStatement = useCallback(
+    (statement: Statement, lines: StatementLine[]) => {
+      if (lines.length === 0) return;
+      const items = linesToExpenses(lines, latest.current.data.learned);
+      respond({ kind: 'expenses', items }, '', 'gemini', `Added from your ${statement.source || 'bank'} statement`);
+    },
+    [respond],
+  );
+
+  return { send, busy, readScreenshots, logCart, reply, quickLog, readStatement, logStatement };
 }
 
 function lastCompleted(type: PeriodType, data: AppData, today: string) {

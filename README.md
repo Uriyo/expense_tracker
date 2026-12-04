@@ -39,6 +39,45 @@ The free models are often busy. Daybook tries `gemini-4-hydrogen`, then `gemini-
 `gemini-3.5-flash-lite`, and goes round once more after a short pause; reading a cart usually takes 10–60
 seconds. When all are busy, or the free daily limit is used up, the chat says to try again later.
 
+### Less typing
+
+- **One-tap entries.** Things logged more than once at the same price ("Chai ₹20", "Auto ₹80") appear as
+  buttons above the message box, the ones usually logged around this time first. A tap logs it for today. They
+  hide while you type.
+- **"You usually log lunch by 1 pm."** When something logged on most days is missing an hour after its usual
+  time, a card in the chat offers it in one tap. Weekday habits are not expected at the weekend. When nothing was
+  logged for yesterday, the card offers to add something for yesterday instead. One card shows at a time, and
+  "Not today" hides it until tomorrow. All of this is worked out on the device from the book itself.
+- **Share to Daybook (Android).** With Daybook installed, it appears in the Share menu of any app. Share a Zepto
+  or Swiggy screenshot and the cart check opens; share a statement PDF and the statement check opens; share text
+  (a GPay "Paid ₹340 to Swiggy") and it lands in the message box to send. iPhones do not let web apps receive
+  shares, so on an iPhone save the screenshot and use the picture button.
+- **Shortcuts.** Long-press the Daybook icon for *Speak*, *Type*, *Screenshot* and *Dashboard*. *Speak* starts
+  listening straight away. On Android (Samsung included), long-press a shortcut and drag it onto the home
+  screen to get it as its own one-tap icon.
+
+There is no home-screen widget. Android widgets have to come from a native app, and Daybook is a web app; the
+pinned shortcuts above are the nearest thing.
+
+### Catching up from a bank statement
+
+On the Dashboard, tap **Catch up from a statement** (early in the month the chat offers it too) and pick a bank
+or credit card statement, as a PDF or CSV. Gemini lists the payments out; Daybook checks each one against the
+book (same amount give or take 2%, logged up to 4 days before the bank's date or a day after; a cart logged item
+by item counts as one payment) and shows:
+
+- **Not in Daybook yet**, with new spending ticked. Transfers to your own accounts, cash withdrawals, credit card
+  bill payments and investments are listed but left unticked, so they are not counted twice.
+- **Already in Daybook**, folded away.
+
+Tap **Add** and each ticked payment is logged on its own date. A category you have taught Daybook for that
+name wins over Gemini's guess. Sending the same statement again finds what was added and offers nothing twice.
+
+Banks usually lock emailed statements with a password. Daybook asks for it and opens the PDF on the device with
+[PDF.js](https://mozilla.github.io/pdf.js/); the password is not sent anywhere or kept. The pages, not the file,
+then go to Gemini. Like screenshots, the statement's contents are sent to Google with the Gemini key. Up to 12
+pages and 14 MB are read at a time.
+
 ## Run it
 
 ```bash
@@ -146,9 +185,13 @@ Offline mode and installing are not available in this preview.
 | `src/lib/categories.ts` | The nine categories and the words that point to each. |
 | `src/lib/stats.ts`, `src/lib/report.ts` | Totals, comparisons and the sentences in a report. |
 | `src/lib/claude.ts` | Optional: reads messages with Claude when an API key is set in Settings. |
-| `src/lib/gemini.ts` | Reads cart screenshots with Gemini when a Gemini key is set in Settings. |
+| `src/lib/gemini.ts` | Reads cart screenshots with Gemini, trying the free models in turn. |
 | `src/lib/cart.ts` | Turns a cart read from a screenshot into expenses (one for the order, or one per item). |
 | `src/components/CartSheet.tsx` | The sheet for checking a cart before it is logged. |
+| `src/lib/habits.ts` | The one-tap entries and the "you usually log…" nudges, worked out from the book. |
+| `src/lib/statement.ts`, `src/lib/statementReader.ts` | Checking a statement against the book; reading it with Gemini (and unlocking a locked PDF). |
+| `src/components/StatementSheet.tsx` | The sheet for ticking which statement payments to add. |
+| `public/share-target.js`, `src/lib/shared.ts` | Receiving what is shared to Daybook from other apps (Android). |
 | `src/state/` | Stored data (`reducer.ts` holds every state change) and the chat logic. |
 | `src/sync/` | Syncing with Supabase: `engine.ts` decides what goes up and comes down, `supabaseRemote.ts` talks to the database. |
 | `supabase/migrations/` | The database schema: tables, row level security, and the trigger that timestamps changes. |

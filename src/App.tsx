@@ -10,7 +10,7 @@ import {
   RefreshCw,
   Settings as SettingsIcon,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChatView } from './components/ChatView';
 import { DashboardView } from './components/DashboardView';
 import { EditSheet } from './components/EditSheet';
@@ -19,12 +19,37 @@ import { ReportsView } from './components/ReportsView';
 import { SettingsSheet } from './components/SettingsSheet';
 import type { Period } from './lib/dates';
 import type { Settings } from './lib/types';
-import { StoreProvider, useStore } from './state/store';
-import { UIContext, type UI } from './state/ui';
+import { StoreProvider, newId, useStore } from './state/store';
+import { UIContext, type ChatRequest, type UI } from './state/ui';
 import { useAutoReports } from './state/useChat';
 import { SyncProvider, useSync } from './sync/SyncProvider';
 
 type Tab = 'chat' | 'dashboard' | 'reports';
+
+/**
+ * What the app was opened for: a home-screen shortcut (?do=speak) or a share
+ * from another app (?shared=<id>). Read once, then taken off the address so a
+ * reload does not do it again.
+ */
+function readLaunch(): { action: string | null; shared: string | null } {
+  const params = new URLSearchParams(window.location.search);
+  const launch = { action: params.get('do'), shared: params.get('shared') };
+  if (launch.action || launch.shared) {
+    params.delete('do');
+    params.delete('shared');
+    const query = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+  }
+  return launch;
+}
+
+const launch = readLaunch();
+
+const LAUNCH_REQUESTS: Record<string, ChatRequest> = {
+  speak: { type: 'speak' },
+  type: { type: 'type' },
+  screenshot: { type: 'screenshot' },
+};
 
 const TABS: { id: Tab; label: string; Icon: typeof BookOpenText }[] = [
   { id: 'chat', label: 'Chat', Icon: MessageSquareText },
@@ -110,8 +135,10 @@ function SyncBadge({ onOpen, onUnlock }: { onOpen(): void; onUnlock(): void }) {
 }
 
 function Shell() {
-  const { data } = useStore();
-  const [tab, setTab] = useState<Tab>('chat');
+  const { data, dispatch } = useStore();
+  const [tab, setTab] = useState<Tab>(launch.action === 'dashboard' ? 'dashboard' : 'chat');
+  const [request, setRequest] = useState<ChatRequest | null>(() => (launch.action ? (LAUNCH_REQUESTS[launch.action] ?? null) : null));
+  const requestDone = useCallback(() => setRequest(null), []);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [report, setReport] = useState<Period | null>(null);
@@ -120,6 +147,27 @@ function Shell() {
 
   useTheme(data.settings.theme);
   useAutoReports();
+
+  // Shared from another app: the service worker kept it for the app to pick up.
+  const pickedUp = useRef(false);
+  useEffect(() => {
+    if (!launch.shared || pickedUp.current) return;
+    pickedUp.current = true;
+    const failed = () =>
+      dispatch({
+        type: 'message',
+        message: { id: newId(), at: Date.now(), role: 'app', kind: 'text', text: 'What was shared did not come through. Try sharing it again.' },
+      });
+    if (launch.shared === 'failed') return failed();
+    void import('./lib/shared')
+      .then(({ takeShared }) => takeShared(launch.shared!))
+      .then((shared) => {
+        if (!shared || (shared.files.length === 0 && !shared.text)) return failed();
+        setTab('chat');
+        setRequest(shared.files.length > 0 ? { type: 'files', files: shared.files } : { type: 'text', text: shared.text });
+      })
+      .catch(failed);
+  }, [dispatch]);
 
   const ui = useMemo<UI>(
     () => ({
@@ -130,6 +178,10 @@ function Shell() {
       },
       openSettings: () => setSettingsOpen(true),
       goToChat: () => setTab('chat'),
+      importFiles: (files) => {
+        setTab('chat');
+        setRequest({ type: 'files', files });
+      },
     }),
     [],
   );
@@ -152,7 +204,7 @@ function Shell() {
         </header>
 
         <main className="view">
-          <ChatView active={tab === 'chat'} />
+          <ChatView active={tab === 'chat'} request={request} onRequestDone={requestDone} />
           {tab === 'dashboard' && <DashboardView />}
           {tab === 'reports' && <ReportsView target={report} onTarget={setReport} />}
         </main>

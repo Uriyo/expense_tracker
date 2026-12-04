@@ -1610,3 +1610,140 @@ select.input {
     border-inline: 1px solid var(--rule-strong);
   }
 }
+
+/* ---------- One-tap entries and nudges ---------- */
+
+.quick-picks {
+  flex: none;
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+  padding: 8px 0 0;
+}
+
+.quick-picks .pick-chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 10px 2px;
+}
+
+.quick-picks .pick-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.pick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pick-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 6px 13px 6px 10px;
+  border: 1px solid var(--pen-text);
+  border-radius: 19px;
+  color: var(--pen-text);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.pick-chip span {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.pick-chip:active {
+  background: var(--pen-wash);
+}
+
+.nudge {
+  /* Above the margin rule, like the report slips. */
+  position: relative;
+  margin: 12px var(--pad) 8px;
+  padding: 12px 14px 10px;
+  background: var(--raised);
+  border: 1px solid var(--rule-strong);
+  border-left: 3px solid var(--pen);
+  border-radius: 6px;
+}
+
+.nudge > p {
+  margin-bottom: 10px;
+  color: var(--ink-2);
+}
+
+.nudge-dismiss {
+  display: block;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.launch-ask {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 10px 0;
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+/* ---------- Statement catch-up ---------- */
+
+.statement-line label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.statement-line input[type='checkbox'] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--pen);
+}
+
+.statement-line[data-logged] {
+  min-height: 44px;
+  color: var(--ink-3);
+}
+
+.statement-amount {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.statement-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.statement-already summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+
+.statement-catch-up {
+  margin: 8px var(--pad) 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+
+.statement-catch-up p {
+  margin-bottom: 10px;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+
+.empty .btn + .btn {
+  margin-top: 10px;
+}

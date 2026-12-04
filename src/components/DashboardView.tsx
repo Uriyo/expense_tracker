@@ -1,5 +1,5 @@
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, FileText, X } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
 import { categoryName } from '../lib/categories';
 import { formatPeriodDates, formatPeriodName, formatRelativeDay, periodOf, shiftPeriod } from '../lib/dates';
 import { formatMoneyRound } from '../lib/money';
@@ -65,6 +65,7 @@ export function DashboardView() {
           <button type="button" className="btn primary" onClick={ui.goToChat}>
             Log an expense
           </button>
+          <StatementButton />
         </div>
       </div>
     );
@@ -184,6 +185,35 @@ export function DashboardView() {
           </Section>
         </>
       )}
+
+      <div className="statement-catch-up">
+        <p>Missed some? Daybook can read a bank or card statement and add what is not here yet.</p>
+        <StatementButton />
+      </div>
     </div>
+  );
+}
+
+/** Picks a statement (PDF or CSV) and hands it to the chat, which reads it and asks what to add. */
+function StatementButton() {
+  const ui = useUI();
+  const picker = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" className="btn" onClick={() => picker.current?.click()}>
+        <FileText size={18} aria-hidden="true" /> Catch up from a statement
+      </button>
+      <input
+        ref={picker}
+        type="file"
+        accept="application/pdf,.pdf,text/csv,.csv"
+        hidden
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = '';
+          if (files.length > 0) ui.importFiles(files);
+        }}
+      />
+    </>
   );
 }
