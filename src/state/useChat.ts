@@ -198,7 +198,9 @@ export function useChat() {
         reply(
           error instanceof ScreenshotError
             ? error.message
-            : 'The screenshot reader could not be loaded (offline?). Nothing was logged.',
+            : // Offline, or this page is older than the app it came from (a new
+              // deploy, or a dev server that restarted): a reload fetches the current one.
+              'The screenshot reader could not be loaded. Reload the page (and check you are online), then send it again. Nothing was logged.',
         );
         return null;
       } finally {
