@@ -25,8 +25,22 @@ shows it all to check before anything is logged:
   across the items so the entries add up exactly to what was paid. This is the default when a cart spans
   categories, so the dashboard shows the shampoo and the charger where they belong.
 
+### Payment screenshots (CRED, Google Pay, PhonePe, Paytm…)
+
+Send or share a payment receipt or transaction details screen the same way. Gemini tells it apart from a cart
+and reads who was paid, the amount, the date and how it was paid (UPI, card, bank, wallet). A sheet shows it to
+check before anything is logged: correct the amount, write what it was for ("Vegetables" rather than a shop's
+name), pick the category, date and payment method, then log it as one entry. The sheet warns when:
+
+- the payment is not spending: a credit card bill (logging it as well as the purchases on the card counts them
+  twice), money moved to your own account or wallet, or an investment;
+- it is already in Daybook, typed in when it was paid, so it is not logged twice.
+
+Money received, refunds, failed payments and lists of past transactions are turned away with a short reason.
+Send payments one at a time; for a month of them, send the statement instead.
+
 This needs a free Gemini API key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey), added in
-Settings → Read cart screenshots with Gemini. Without one the chat says so and nothing is logged. No Anthropic
+Settings → Read screenshots with Gemini. Without one the chat says so and nothing is logged. No Anthropic
 key is needed for this.
 
 `GEMINI_KEY` in `.env` (or in the host's environment variables, for a host that builds the site) is built into
@@ -49,7 +63,8 @@ seconds. When all are busy, or the free daily limit is used up, the chat says to
   logged for yesterday, the card offers to add something for yesterday instead. One card shows at a time, and
   "Not today" hides it until tomorrow. All of this is worked out on the device from the book itself.
 - **Share to Daybook (Android).** With Daybook installed, it appears in the Share menu of any app. Share a Zepto
-  or Swiggy screenshot and the cart check opens; share a statement PDF and the statement check opens; share text
+  or Swiggy screenshot and the cart check opens; share a CRED, Google Pay or PhonePe payment and the payment
+  check opens; share a statement PDF and the statement check opens; share text
   (a GPay "Paid ₹340 to Swiggy") and it lands in the message box to send. iPhones do not let web apps receive
   shares, so on an iPhone save the screenshot and use the picture button.
 - **Shortcuts.** Long-press the Daybook icon for *Speak*, *Type*, *Screenshot* and *Dashboard*. *Speak* starts
@@ -163,7 +178,7 @@ settings and deploy again; they are read at build time, so saving them is not en
 |---|---|
 | `VITE_SUPABASE_URL` | the same value as in `.env` |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` (or `VITE_SUPABASE_ANON_KEY`) | the same value as in `.env` |
-| `GEMINI_KEY` (optional) | the same value as in `.env`; the built-in key for reading cart screenshots |
+| `GEMINI_KEY` (optional) | the same value as in `.env`; the built-in key for reading screenshots and statements |
 
 On Vercel: Project → Settings → Environment Variables, then Deployments → ⋯ → Redeploy.
 Do not add `DB_PASSWORD` there: only `npm run db:push` on your own computer needs it.
@@ -185,9 +200,10 @@ Offline mode and installing are not available in this preview.
 | `src/lib/categories.ts` | The nine categories and the words that point to each. |
 | `src/lib/stats.ts`, `src/lib/report.ts` | Totals, comparisons and the sentences in a report. |
 | `src/lib/claude.ts` | Optional: reads messages with Claude when an API key is set in Settings. |
-| `src/lib/gemini.ts` | Reads cart screenshots with Gemini, trying the free models in turn. |
+| `src/lib/gemini.ts` | Reads screenshots (a cart or a payment) with Gemini, trying the free models in turn. |
 | `src/lib/cart.ts` | Turns a cart read from a screenshot into expenses (one for the order, or one per item). |
 | `src/components/CartSheet.tsx` | The sheet for checking a cart before it is logged. |
+| `src/lib/payment.ts`, `src/components/PaymentSheet.tsx` | A payment read from a receipt screenshot, and the sheet for checking it before it is logged. |
 | `src/lib/habits.ts` | The one-tap entries and the "you usually log…" nudges, worked out from the book. |
 | `src/lib/statement.ts`, `src/lib/statementReader.ts` | Checking a statement against the book; reading it with Gemini (and unlocking a locked PDF). |
 | `src/components/StatementSheet.tsx` | The sheet for ticking which statement payments to add. |

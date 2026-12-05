@@ -57,7 +57,7 @@ const TABS: { id: Tab; label: string; Icon: typeof BookOpenText }[] = [
   { id: 'reports', label: 'Reports', Icon: BookOpenText },
 ];
 
-const THEME_COLORS = { light: '#e8efe0', dark: '#0e1511' };
+const THEME_COLORS = { light: '#f4f4f4', dark: '#0d0d0d' };
 
 /** Applies the chosen appearance and keeps following the phone when set to match it. */
 function useTheme(theme: Settings['theme']): void {

@@ -85,7 +85,7 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark';
   apiKey: string;
   model: ClaudeModel;
-  /** Google Gemini API key, used only to read cart screenshots. Stays on this device. */
+  /** Google Gemini API key, used only to read screenshots and statements. Stays on this device. */
   geminiKey: string;
 }
 

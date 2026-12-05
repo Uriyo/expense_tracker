@@ -39,6 +39,12 @@ export function defaultCurrency(language: string | undefined): string {
   return (region && REGION_CURRENCY[region]) || 'INR';
 }
 
+/** An amount as typed into a field ("1,250", "₹ 99.5"); NaN when it is not a number. */
+export function parseAmount(text: string): number {
+  const value = Number(text.replace(/[,\s₹]/g, ''));
+  return Number.isFinite(value) ? value : NaN;
+}
+
 function localeFor(code: string): string {
   return CURRENCIES.find((c) => c.code === code)?.locale ?? 'en-US';
 }

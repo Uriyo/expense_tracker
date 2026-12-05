@@ -122,7 +122,7 @@ interface CategoryBarsProps {
   onSelect?(id: CategoryId): void;
 }
 
-/** Categories ranked by amount. The bars share one baseline and one colour; the dot names the category. */
+/** Categories ranked by amount, on one baseline. Each bar wears its category's colour, as the dots do everywhere. */
 export function CategoryBars({ categories, currency, selected, onSelect }: CategoryBarsProps) {
   const max = Math.max(1, ...categories.map((c) => c.total));
   return (
@@ -134,7 +134,7 @@ export function CategoryBars({ categories, currency, selected, onSelect }: Categ
             <span className="ranked-name">{categoryName(c.id)}</span>
             <span className="ranked-share">{Math.round(c.share * 100)}%</span>
             <span className="ranked-amt">{formatMoneyRound(c.total, currency)}</span>
-            <span className="ranked-bar" style={{ width: `${(c.total / max) * 100}%` }} />
+            <span className="ranked-bar" style={{ width: `${(c.total / max) * 100}%`, background: `var(--cat-${c.id})` }} />
           </>
         );
         return (

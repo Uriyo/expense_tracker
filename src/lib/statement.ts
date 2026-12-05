@@ -119,12 +119,20 @@ export function addByDefault(checked: CheckedLine): boolean {
   return checked.logged === null && checked.line.kind === 'spend';
 }
 
-/** The entries to log for the ticked lines. A category the person taught Daybook wins. */
+/**
+ * The category for a payment read by Gemini: one the person taught Daybook for
+ * that name wins, then Gemini's, then (when Gemini said "other") the keyword list.
+ */
+export function readCategory(name: string, read: CategoryId, learned: Record<string, CategoryId>): CategoryId {
+  return learned[learnedKey(name)] ?? (read === 'other' ? classify(name, learned) : read);
+}
+
+/** The entries to log for the ticked lines. */
 export function linesToExpenses(lines: StatementLine[], learned: Record<string, CategoryId>): ParsedExpense[] {
   return lines.map((line) => ({
     amount: line.amount,
     note: line.name,
-    category: learned[learnedKey(line.name)] ?? (line.category === 'other' ? classify(line.name, learned) : line.category),
+    category: readCategory(line.name, line.category, learned),
     date: line.date,
     ...(line.method ? { method: line.method } : {}),
   }));

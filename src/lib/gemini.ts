@@ -2,11 +2,15 @@ import { z } from 'zod';
 import { round2, sum, type Cart, type CartItem } from './cart';
 import { CATEGORIES, CATEGORY_IDS, isCategoryId } from './categories';
 import { formatWeekdayLong, isValidISO } from './dates';
+import type { Payment } from './payment';
+import type { LineKind } from './statement';
+import type { PaymentMethod } from './types';
 
 /**
- * Reads cart and order screenshots with Google's Gemini, through the Gemini
- * API's free tier. The request goes straight from this device to Google with
- * the user's own key (from aistudio.google.com/apikey); nothing else sees it.
+ * Reads screenshots with Google's Gemini, through the Gemini API's free tier:
+ * a cart or order (Zepto, Swiggy) or a payment receipt (CRED, Google Pay,
+ * PhonePe). The request goes straight from this device to Google with the
+ * user's own key (from aistudio.google.com/apikey); nothing else sees it.
  */
 
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions';
@@ -24,12 +28,22 @@ export const GEMINI_MODELS = [
   { id: 'gemini-3.5-flash-lite', timeoutMs: 45_000 },
 ] as const;
 
-const SYSTEM = `You read screenshots of a shopping cart, checkout page or order summary from a delivery app (Zepto, Swiggy, Swiggy Instamart, Blinkit, Zomato, BigBasket, Amazon Fresh, Flipkart Minutes and similar) for Daybook, a personal expense tracker. The person checks what you return before anything is logged, and the app does the arithmetic, so copy what the screen shows rather than estimating.
+const PAYMENT_KINDS: LineKind[] = ['spend', 'card_bill', 'transfer', 'investment', 'cash'];
+const PAYMENT_METHODS = ['upi', 'card', 'bank', 'wallet', 'unknown'] as const;
 
-Several screenshots may be parts of the same cart scrolled down. Treat them as one order and list an item only once even when it appears on two screenshots.
+const SYSTEM = `You read screenshots for Daybook, a personal expense tracker. They show one of two things:
+- a cart: a shopping cart, checkout page, order summary or bill listing what was bought, from a delivery app or shop (Zepto, Swiggy, Swiggy Instamart, Blinkit, Zomato, BigBasket, Amazon Fresh, Flipkart Minutes and similar);
+- a payment: a payment receipt or transaction details from a payments or bank app (CRED, Google Pay, PhonePe, Paytm, BHIM, Amazon Pay, a bank's app and similar), showing money paid to a shop, a person, a bill or a credit card.
+The person checks what you return before anything is logged, and the app does the arithmetic, so copy what the screen shows rather than estimating.
+
+Several screenshots may be parts of the same cart or receipt scrolled down. Treat them as one and list an item only once even when it appears on two screenshots.
 
 Return:
-- readable: false when the images are not a cart, bill or order from a shop or delivery app, or the prices cannot be read. Then say why in "problem", in one short friendly sentence, and leave the lists empty.
+- readable: false when the images are neither a cart nor a payment, or the amounts cannot be read. Also false for money received, a refund or cashback, a payment that failed or was cancelled, and for several different payments or a list of past transactions (the person should send one payment at a time). Then say why in "problem", in one short friendly sentence, and leave the lists empty.
+- shows: "cart" or "payment". An order page that lists the items bought is a cart, even when it also says how it was paid.
+- date: YYYY-MM-DD when the screenshot shows when the order was placed or the payment made; otherwise an empty string. Indian apps write dates day first: 05/11/2026 is 5 November 2026. Never a date after today.
+
+For a cart (for a payment, leave these empty or 0):
 - store: the app's name as people say it ("Zepto", "Swiggy", "Swiggy Instamart", "Blinkit"). For a restaurant order on Swiggy or Zomato use the app's name. Empty string when you cannot tell.
 - items: every product line. name is short and plain, two to five words, with the size if shown ("Amul Taaza Milk 500 ml", "Chicken Biryani"). quantity is the count in the cart (1 when not shown). amount is what that line costs in all: the selling price actually charged (not the struck-out MRP) times the quantity. Leave out free items and items marked out of stock or unavailable.
 - category for each item, from this list:
@@ -38,7 +52,14 @@ ${CATEGORIES.map((c) => `  - ${c.id}: ${c.name}`).join('\n')}
 - charges: each fee or tax in the bill details that is actually charged: delivery fee, handling charge, platform fee, small cart fee, surge, rain or late night fee, packaging charge, GST and restaurant charges, tip, donation. Leave out any shown as free, waived or struck out.
 - savings: the total of order-level discounts not already taken off the item amounts you listed: coupon, offer or bank discount, wallet cashback applied to this bill. 0 when there are none. Do not count the difference between MRP and selling price; that is already in the item amounts.
 - total: the final amount to pay or paid ("To pay", "Grand total", "Total bill", "Paid"). 0 when it is not on any screenshot.
-- date: YYYY-MM-DD when the screenshot shows when the order was placed; otherwise an empty string. Never a date after today.
+
+For a payment, fill "payment" (for a cart, fill it with empty strings, 0, "spend", "other" and "unknown"):
+- app: the app the receipt is from, as people write it ("CRED", "Google Pay", "PhonePe", "Paytm"). Empty string when you cannot tell.
+- payee: who was paid, short and plain, as a person would note it: "Swiggy", "Airtel recharge", "Electricity bill", "Rent", "HDFC credit card". For a person or a small shop, their name in normal capitals ("Ramesh Kumar"). Never UPI ids, phone numbers, account numbers or reference numbers.
+- amount: the amount paid.
+- kind: "spend" for buying something or paying a bill, rent or a person; "card_bill" for paying a credit card bill; "transfer" for moving money to the payer's own account or topping up a wallet; "investment" for SIP, mutual funds, stocks, gold, fixed or recurring deposits and insurance premiums; "cash" for a cash withdrawal.
+- category, from the same list. Restaurants and food delivery are "food"; grocery apps and supermarkets "groceries"; cabs, fuel, metro and FASTag "transport"; rent, electricity, gas, water, broadband, phone recharges and other bills "home". Use "other" when the payee says nothing about what was bought.
+- method: "card" when paid from a debit or credit card (including a RuPay credit card used over UPI), "upi" for UPI from a bank account, "bank" for net banking, NEFT, IMPS or auto-debit, "wallet" for a wallet balance, or "unknown".
 
 All amounts are plain positive numbers in the bill's currency, without symbols.`;
 
@@ -48,6 +69,8 @@ const JSON_SCHEMA = {
   properties: {
     readable: { type: 'boolean' },
     problem: { type: 'string' },
+    shows: { type: 'string', enum: ['cart', 'payment'] },
+    date: { type: 'string' },
     store: { type: 'string' },
     items: {
       type: 'array',
@@ -72,14 +95,26 @@ const JSON_SCHEMA = {
     },
     savings: { type: 'number' },
     total: { type: 'number' },
-    date: { type: 'string' },
+    payment: {
+      type: 'object',
+      properties: {
+        app: { type: 'string' },
+        payee: { type: 'string' },
+        amount: { type: 'number' },
+        kind: { type: 'string', enum: PAYMENT_KINDS },
+        category: { type: 'string', enum: CATEGORY_IDS },
+        method: { type: 'string', enum: PAYMENT_METHODS },
+      },
+      required: ['app', 'payee', 'amount', 'kind', 'category', 'method'],
+    },
   },
-  required: ['readable', 'problem', 'store', 'items', 'charges', 'savings', 'total', 'date'],
+  required: ['readable', 'problem', 'shows', 'date', 'store', 'items', 'charges', 'savings', 'total', 'payment'],
 };
 
 const Result = z.object({
   readable: z.boolean(),
   problem: z.string().catch(''),
+  shows: z.enum(['cart', 'payment']).catch('cart'),
   store: z.string().catch(''),
   items: z.array(
     z.object({
@@ -93,7 +128,22 @@ const Result = z.object({
   savings: z.number().catch(0),
   total: z.number().catch(0),
   date: z.string().catch(''),
+  // Checked only when the screenshot is a payment; a cart does without it.
+  payment: z
+    .object({
+      app: z.string().catch(''),
+      payee: z.string().catch(''),
+      amount: z.number(),
+      kind: z.string().catch('spend'),
+      category: z.string().catch('other'),
+      method: z.string().catch('unknown'),
+    })
+    .optional()
+    .catch(undefined),
 });
+
+/** What a screenshot turned out to be, ready for the person to check. */
+export type ScreenshotRead = { shows: 'cart'; cart: Cart } | { shows: 'payment'; payment: Payment };
 
 /** The interaction as the REST API returns it; only the parts Daybook reads. */
 const Interaction = z.object({
@@ -178,11 +228,11 @@ export async function askGemini<T>(request: GeminiRequest<T>, apiKey: string): P
   throw last ?? new GeminiError('Gemini could not be reached.');
 }
 
-export function readCartWithGemini(
+export function readScreenshotWithGemini(
   images: ScreenshotImage[],
   ctx: { today: string; currency: string },
   apiKey: string,
-): Promise<Cart> {
+): Promise<ScreenshotRead> {
   return askGemini(
     {
       system: SYSTEM,
@@ -193,7 +243,7 @@ export function readCartWithGemini(
           text: [
             `Today is ${formatWeekdayLong(ctx.today)}, ${ctx.today}.`,
             `Currency: ${ctx.currency}.`,
-            images.length === 1 ? 'Read this screenshot.' : `Read these ${images.length} screenshots as one order.`,
+            images.length === 1 ? 'Read this screenshot.' : `Read these ${images.length} screenshots as one cart or one payment.`,
           ].join('\n'),
         },
       ],
@@ -205,7 +255,7 @@ export function readCartWithGemini(
         const parsed = Result.safeParse(json);
         // Malformed: another model may do better.
         if (!parsed.success) throw new GeminiError('Gemini returned something Daybook could not read.', true);
-        return toCart(parsed.data, ctx.today);
+        return toScreenshotRead(parsed.data, ctx.today);
       },
     },
     apiKey,
@@ -273,9 +323,50 @@ function tidyStore(name: string): string {
   return trimmed.toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
 }
 
-/** Checks and tidies what the model returned. Exported for tests. */
-export function toCart(out: z.infer<typeof Result>, today: string): Cart {
-  if (!out.readable) throw new GeminiError(out.problem.trim() || 'That does not look like a cart or a bill.');
+/**
+ * "RAMESH KUMAR" reads better as "Ramesh Kumar". A single word in capitals is
+ * usually a name written that way ("IRCTC", "BESCOM"), so it is left alone.
+ */
+function tidyPayee(name: string): string {
+  const trimmed = name.replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!trimmed.includes(' ') || trimmed !== trimmed.toUpperCase()) return trimmed;
+  return trimmed.toLowerCase().replace(/(^|[\s/&-])\p{L}/gu, (c) => c.toUpperCase());
+}
+
+/** The date on the screenshot, or today when there is none or it is in the future. */
+function readDate(date: string, today: string): string {
+  return isValidISO(date) && date <= today ? date : today;
+}
+
+type Out = z.infer<typeof Result>;
+
+/** Checks and tidies what the model returned: a cart or a payment. Exported for tests. */
+export function toScreenshotRead(out: Out, today: string): ScreenshotRead {
+  if (out.readable && out.shows === 'payment') return { shows: 'payment', payment: toPayment(out, today) };
+  return { shows: 'cart', cart: toCart(out, today) };
+}
+
+function toPayment(out: Out, today: string): Payment {
+  const payment = out.payment;
+  // Said it was a payment but did not fill one in: another model may do better.
+  if (!payment) throw new GeminiError('Gemini returned something Daybook could not read.', true);
+  const amount = Number.isFinite(payment.amount) ? round2(Math.abs(payment.amount)) : 0;
+  if (!(amount > 0)) throw new GeminiError('Gemini could not find the amount paid on that screenshot.');
+  const method = (PAYMENT_METHODS as readonly string[]).includes(payment.method) && payment.method !== 'unknown' ? payment.method : null;
+  return {
+    app: payment.app.trim().slice(0, 30),
+    payee: tidyPayee(payment.payee) || 'Payment',
+    amount,
+    date: readDate(out.date, today),
+    kind: (PAYMENT_KINDS as string[]).includes(payment.kind) ? (payment.kind as LineKind) : 'spend',
+    category: isCategoryId(payment.category) ? payment.category : 'other',
+    ...(method ? { method: method as PaymentMethod } : {}),
+  };
+}
+
+/** Checks and tidies a cart the model read. Exported for tests. */
+export function toCart(out: Out, today: string): Cart {
+  if (!out.readable) throw new GeminiError(out.problem.trim() || 'That does not look like a cart, a bill or a payment.');
 
   const positive = (n: number) => (Number.isFinite(n) && n > 0 ? round2(n) : 0);
   const items: CartItem[] = out.items
@@ -302,7 +393,7 @@ export function toCart(out: z.infer<typeof Result>, today: string): Cart {
 
   return {
     store: tidyStore(out.store),
-    date: isValidISO(out.date) && out.date <= today ? out.date : today,
+    date: readDate(out.date, today),
     items,
     charges,
     savings,

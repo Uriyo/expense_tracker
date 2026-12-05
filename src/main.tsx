@@ -1,5 +1,8 @@
-import '@fontsource-variable/hanken-grotesk';
-import '@fontsource-variable/besley';
+import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource-variable/playfair-display';
+// Small capital labels only need these two weights.
+import '@fontsource/overpass-mono/500.css';
+import '@fontsource/overpass-mono/600.css';
 import './styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

@@ -176,10 +176,10 @@ export function SettingsSheet({ onClose }: { onClose(): void }) {
       </div>
 
       <div className="settings-group">
-        <h3>Read cart screenshots with Gemini</h3>
+        <h3>Read screenshots with Gemini</h3>
         <p>
-          Send a screenshot of a Zepto, Swiggy or Instamart cart in the chat and Google’s Gemini reads the items, fees
-          and total for you to check.{' '}
+          Send a screenshot of a Zepto, Swiggy or Instamart cart, or of a payment in CRED, Google Pay or PhonePe, in the
+          chat and Google’s Gemini reads it for you to check.{' '}
           {__DEFAULT_GEMINI_KEY__
             ? 'This works without a key of your own. To use your own free quota instead, get a key at '
             : 'Gemini’s free tier is enough for this: get a key at '}

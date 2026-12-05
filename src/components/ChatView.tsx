@@ -5,6 +5,7 @@ import type { Cart } from '../lib/cart';
 import { addMonths, diffDays, formatLong, formatMonth, formatRelativeDay, periodOf, startOfMonth, toISO } from '../lib/dates';
 import { formatHour, missedHabits, quickPicks, quietYesterday, type QuickPick } from '../lib/habits';
 import { formatMoney, formatMoneyRound } from '../lib/money';
+import type { Payment } from '../lib/payment';
 import { buildReport } from '../lib/report';
 import { isStatementFile, type Statement } from '../lib/statement';
 import type { ChatMessage, EntriesMessage, Expense, ReportMessage } from '../lib/types';
@@ -13,6 +14,7 @@ import { useUI, type ChatRequest } from '../state/ui';
 import { useChat } from '../state/useChat';
 import { ExpenseRow } from './bits';
 import { CartSheet } from './CartSheet';
+import { PaymentSheet } from './PaymentSheet';
 import { PdfPasswordSheet, StatementSheet } from './StatementSheet';
 
 const SCREENSHOT_TYPES = 'image/*';
@@ -73,9 +75,10 @@ interface ChatViewProps {
 
 export function ChatView({ active, request, onRequestDone }: ChatViewProps) {
   const { data, today } = useStore();
-  const { send, busy, readScreenshots, logCart, reply, quickLog, readStatement, logStatement } = useChat();
+  const { send, busy, readScreenshots, logCart, logPayment, reply, quickLog, readStatement, logStatement } = useChat();
   const [draft, setDraft] = useState('');
   const [cart, setCart] = useState<Cart | null>(null);
+  const [payment, setPayment] = useState<Payment | null>(null);
   const [statement, setStatement] = useState<Statement | null>(null);
   const [locked, setLocked] = useState<{ file: File; wrong: boolean } | null>(null);
   const [voiceNonce, setVoiceNonce] = useState(0);
@@ -87,7 +90,8 @@ export function ChatView({ active, request, onRequestDone }: ChatViewProps) {
   const onScreenshots = useCallback(
     async (files: File[]) => {
       const read = await readScreenshots(files);
-      if (read) setCart(read);
+      if (read?.shows === 'cart') setCart(read.cart);
+      else if (read?.shows === 'payment') setPayment(read.payment);
     },
     [readScreenshots],
   );
@@ -103,7 +107,7 @@ export function ChatView({ active, request, onRequestDone }: ChatViewProps) {
     [readStatement],
   );
 
-  /** Screenshots go to the cart reader; a PDF or CSV is a statement. */
+  /** Screenshots go to the screenshot reader (a cart or a payment); a PDF or CSV is a statement. */
   const onFiles = useCallback(
     (files: File[]) => {
       setAskFor(null);
@@ -127,9 +131,10 @@ export function ChatView({ active, request, onRequestDone }: ChatViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dismissNudge is stable
     [reply, today],
   );
-  const closeCart = useCallback(
+  const closeScreenshot = useCallback(
     (logged: boolean) => {
       setCart(null);
+      setPayment(null);
       if (!logged) reply('Nothing was logged from the screenshot.');
     },
     [reply],
@@ -238,7 +243,8 @@ export function ChatView({ active, request, onRequestDone }: ChatViewProps) {
               <h2>What did you spend?</h2>
               <p>
                 Type it or say it the way you would tell a friend. Daybook works out the amount, the category and the date. You can
-                also send a screenshot of a Zepto or Swiggy cart, or share one to Daybook from the app.
+                also send a screenshot of a Zepto or Swiggy cart or of a payment in CRED, Google Pay or PhonePe, or share one to
+                Daybook from the app.
               </p>
               <div className="examples">
                 {EXAMPLES.map((example) => (
@@ -333,7 +339,7 @@ export function ChatView({ active, request, onRequestDone }: ChatViewProps) {
       {askFor === 'screenshot' && !busy && (
         <div className="launch-ask">
           <button type="button" className="btn primary" onClick={() => screenshotPicker.current?.click()}>
-            <ImagePlus size={18} aria-hidden="true" /> Choose cart screenshots
+            <ImagePlus size={18} aria-hidden="true" /> Choose screenshots
           </button>
           <button type="button" className="icon-btn" aria-label="Not now" onClick={() => setAskFor(null)}>
             <X size={20} aria-hidden="true" />
@@ -360,7 +366,8 @@ export function ChatView({ active, request, onRequestDone }: ChatViewProps) {
       <FilePicker inputRef={screenshotPicker} accept={SCREENSHOT_TYPES} multiple onFiles={onFiles} />
       <FilePicker inputRef={statementPicker} accept={STATEMENT_TYPES} onFiles={onFiles} />
 
-      {cart && <CartSheet cart={cart} onLog={logCart} onClose={closeCart} />}
+      {cart && <CartSheet cart={cart} onLog={logCart} onClose={closeScreenshot} />}
+      {payment && <PaymentSheet payment={payment} onLog={(expense) => logPayment(expense, payment.app)} onClose={closeScreenshot} />}
       {statement && <StatementSheet statement={statement} onAdd={logStatement} onClose={closeStatement} />}
       {locked && (
         <PdfPasswordSheet
@@ -554,7 +561,35 @@ function Composer({ draft, setDraft, busy, inputRef, voiceNonce, onSend, onAttac
         </p>
       )}
       <div className="composer-row">
-        {speech.supported && (
+        <div className="composer-field">
+          <button
+            type="button"
+            className="icon-btn attach"
+            aria-label="Read a cart or payment screenshot"
+            disabled={busy}
+            onClick={onAttach}
+          >
+            <ImagePlus size={21} aria-hidden="true" />
+          </button>
+          <textarea
+            ref={inputRef}
+            rows={1}
+            value={draft}
+            placeholder="Coffee 150, auto 80…"
+            aria-label="What did you spend?"
+            enterKeyHint="send"
+            autoCapitalize="sentences"
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                submit();
+              }
+            }}
+          />
+        </div>
+        {/* One button beside the field: speak while it is empty (or while listening), send once there is something to send. */}
+        {speech.supported && (speech.listening || !draft.trim()) ? (
           <button
             type="button"
             className="icon-btn mic"
@@ -565,42 +600,18 @@ function Composer({ draft, setDraft, busy, inputRef, voiceNonce, onSend, onAttac
           >
             {speech.listening ? <Square size={18} fill="currentColor" aria-hidden="true" /> : <Mic size={22} aria-hidden="true" />}
           </button>
+        ) : (
+          <button
+            type="button"
+            className="icon-btn send"
+            aria-label="Log it"
+            disabled={!draft.trim() || busy}
+            onMouseDown={keepFocus}
+            onClick={submit}
+          >
+            <ArrowUp size={22} aria-hidden="true" />
+          </button>
         )}
-        <button
-          type="button"
-          className="icon-btn attach"
-          aria-label="Read a cart screenshot"
-          disabled={busy}
-          onClick={onAttach}
-        >
-          <ImagePlus size={22} aria-hidden="true" />
-        </button>
-        <textarea
-          ref={inputRef}
-          rows={1}
-          value={draft}
-          placeholder="Coffee 150, auto 80…"
-          aria-label="What did you spend?"
-          enterKeyHint="send"
-          autoCapitalize="sentences"
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              submit();
-            }
-          }}
-        />
-        <button
-          type="button"
-          className="icon-btn send"
-          aria-label="Log it"
-          disabled={!draft.trim() || busy}
-          onMouseDown={keepFocus}
-          onClick={submit}
-        >
-          <ArrowUp size={22} aria-hidden="true" />
-        </button>
       </div>
     </div>
   );

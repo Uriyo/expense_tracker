@@ -2,15 +2,10 @@ import { X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { cartToExpenses, defaultMode, linesTotal, payable, round2, sum, type Cart, type CartItem, type CartMode } from '../lib/cart';
 import { categoryName } from '../lib/categories';
-import { currencySymbol, formatMoney } from '../lib/money';
+import { currencySymbol, formatMoney, parseAmount } from '../lib/money';
 import { useStore } from '../state/store';
 import { CategoryDot } from './bits';
 import { Sheet } from './Sheet';
-
-function toNumber(text: string): number {
-  const value = Number(text.replace(/[,\s₹]/g, ''));
-  return Number.isFinite(value) ? value : NaN;
-}
 
 interface CartSheetProps {
   cart: Cart;
@@ -44,13 +39,13 @@ export function CartSheet({ cart, onLog, onClose }: CartSheetProps) {
       ...cart,
       date: date && date <= today ? date : cart.date,
       items: items.map((i) => {
-        const value = toNumber(prices[i.id] ?? '');
+        const value = parseAmount(prices[i.id] ?? '');
         return { ...i, amount: value > 0 ? round2(value) : 0 };
       }),
     }),
     [cart, items, prices, date, today],
   );
-  const total = toNumber(totalText);
+  const total = parseAmount(totalText);
   const lines = linesTotal(current);
   const fees = sum(current.charges.map((c) => c.amount));
   const preview = useMemo(() => (total > 0 ? cartToExpenses(current, mode, total) : []), [current, mode, total]);
@@ -63,15 +58,15 @@ export function CartSheet({ cart, onLog, onClose }: CartSheetProps) {
   };
 
   const setPrice = (item: CartItem, text: string) => {
-    const before = toNumber(prices[item.id] ?? '');
-    const after = toNumber(text);
+    const before = parseAmount(prices[item.id] ?? '');
+    const after = parseAmount(text);
     setPrices((p) => ({ ...p, [item.id]: text }));
     if (before > 0 && after > 0) changeTotalBy(round2(after - before));
     setError(null);
   };
 
   const remove = (item: CartItem) => {
-    const amount = toNumber(prices[item.id] ?? '');
+    const amount = parseAmount(prices[item.id] ?? '');
     setItems((list) => list.filter((i) => i.id !== item.id));
     if (amount > 0) changeTotalBy(-amount);
   };

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HELP_TEXT, INCOME_TEXT, UNKNOWN_TEXT, answerQuery, lastLogged, removedText } from '../lib/answers';
 import { cartToExpenses, type Cart, type CartMode } from '../lib/cart';
+import type { ScreenshotRead } from '../lib/gemini';
 import type { QuickPick } from '../lib/habits';
 import { linesToExpenses, type Statement, type StatementLine } from '../lib/statement';
 import { periodOf, shiftPeriod } from '../lib/dates';
-import { parseMessage, type ParseContext, type Parsed } from '../lib/parser';
+import { parseMessage, type ParseContext, type Parsed, type ParsedExpense } from '../lib/parser';
 import { MAX_SCREENSHOTS, ScreenshotError, prepareScreenshot } from '../lib/screenshots';
 import { inRange } from '../lib/stats';
 import type { AppData, ChatMessage, Expense, PeriodType } from '../lib/types';
@@ -158,12 +159,13 @@ export function useChat() {
   );
 
   /**
-   * Reads cart or order screenshots with Claude. Resolves to the cart for the
-   * person to check, or null when there is nothing to check (the reason is
-   * already in the chat). Nothing is logged until `logCart` is called.
+   * Reads screenshots of a cart or order, or of a payment receipt, with
+   * Gemini. Resolves to what was read for the person to check, or null when
+   * there is nothing to check (the reason is already in the chat). Nothing is
+   * logged until `logCart` or `logPayment` is called.
    */
   const readScreenshots = useCallback(
-    async (files: File[]): Promise<Cart | null> => {
+    async (files: File[]): Promise<ScreenshotRead | null> => {
       if (files.length === 0) return null;
       const { data: now, today: day } = latest.current;
       const count = Math.min(files.length, MAX_SCREENSHOTS);
@@ -173,7 +175,7 @@ export function useChat() {
           id: newId(),
           at: Date.now(),
           role: 'user',
-          text: count === 1 ? 'Cart screenshot' : `${count} cart screenshots`,
+          text: count === 1 ? 'Screenshot' : `${count} screenshots`,
           screenshots: count,
         },
       });
@@ -192,9 +194,9 @@ export function useChat() {
       setBusy('screenshot');
       try {
         const images = await Promise.all(files.slice(0, MAX_SCREENSHOTS).map(prepareScreenshot));
-        const { readCartWithGemini, GeminiError } = await import('../lib/gemini');
+        const { readScreenshotWithGemini, GeminiError } = await import('../lib/gemini');
         try {
-          return await readCartWithGemini(images, { today: day, currency: now.settings.currency }, geminiKey);
+          return await readScreenshotWithGemini(images, { today: day, currency: now.settings.currency }, geminiKey);
         } catch (error) {
           reply(`${error instanceof GeminiError ? error.message : 'Gemini could not read it.'} Nothing was logged.`);
           return null;
@@ -222,6 +224,15 @@ export function useChat() {
       if (items.length === 0) return;
       const from = cart.store ? `your ${cart.store} screenshot` : 'your screenshot';
       respond({ kind: 'expenses', items }, '', 'gemini', `Read from ${from}`);
+    },
+    [respond],
+  );
+
+  /** Logs a checked payment receipt as one entry. `app` is where it came from ("CRED"), when known. */
+  const logPayment = useCallback(
+    (expense: ParsedExpense, app: string) => {
+      const from = app ? `your ${app} screenshot` : 'your screenshot';
+      respond({ kind: 'expenses', items: [expense] }, '', 'gemini', `Read from ${from}`);
     },
     [respond],
   );
@@ -282,7 +293,7 @@ export function useChat() {
     [respond],
   );
 
-  return { send, busy, readScreenshots, logCart, reply, quickLog, readStatement, logStatement };
+  return { send, busy, readScreenshots, logCart, logPayment, reply, quickLog, readStatement, logStatement };
 }
 
 function lastCompleted(type: PeriodType, data: AppData, today: string) {
